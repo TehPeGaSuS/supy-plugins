@@ -177,6 +177,41 @@ class PollinationsSearchTestCase(ChannelPluginTestCase):
             self.assertResponse('pollinations chat hello', 'Hi.')
         self.assertNotIn('reasoning_effort', post.call_args[1]['json'])
 
+    def _chat(self, answer):
+        """Asks with a canned answer, returns (reply, system prompt)."""
+        with patch.object(self.plugin.session, 'post', return_value=_chat_response(answer)) as post:
+            m = self.getMsg('pollinations chat hello')
+        return (m.args[1], post.call_args[1]['json']['messages'][0]['content'])
+
+    def testNickStrip(self):
+        self.irc.state.channels[self.channel].addUser('PeGaSuS')
+        bot = self.irc.nick
+        with conf.supybot.plugins.Pollinations.nick_include.context(True):
+            for label in ('%s: ' % bot, '* %s: ' % self.nick, '<PeGaSuS> ', '<@pegasus> ',
+                          '**PeGaSuS:** ', '*PeGaSuS*: ', '<%s> PeGaSuS: ' % bot):
+                (reply, system) = self._chat(label + 'Please, Dragon.')
+                self.assertEqual(reply, 'Please, Dragon.')
+                self.assertIn('Never copy', system)
+            for answer in ('Note: this stays', '<b> is a tag', 'PeGaSuS, you again?'):
+                self.assertEqual(self._chat(answer)[0], answer)
+            with conf.supybot.plugins.Pollinations.nick_strip.context(False):
+                (reply, system) = self._chat('<PeGaSuS> hi')
+                self.assertEqual(reply, '<PeGaSuS> hi')
+                self.assertNotIn('Never copy', system)
+        # No nicks sent to the model: nothing to warn it about
+        self.assertNotIn('Never copy', self._chat('Hi.')[1])
+
+    def testNickStripSpecialCharacters(self):
+        self.irc.state.channels[self.channel].addUser('bot[')
+        self.assertEqual(self._chat('bot[: hello')[0], 'hello')
+
+    def testNickStripSpeakerFromContext(self):
+        with conf.supybot.plugins.Pollinations.context_lines.context(5), \
+                patch.object(self.plugin, '_read_context', return_value='@Gone: hello\nOther: hi'):
+            (reply, system) = self._chat('<Gone> hey')
+        self.assertEqual(reply, 'hey')
+        self.assertIn('Never copy', system)
+
     def testFallsBackToSearxng(self):
         searx = _response(200, {'results': [
             {'title': 'Limnoria', 'url': 'https://limnoria.net/', 'content': 'A Python IRC bot'}]})

@@ -82,7 +82,7 @@ All settings can be configured per-channel using:
 | `text_timeout` | 30 | Timeout in seconds for text generation requests |
 | `context_lines` | 25 | Number of recent channel lines (from ChannelLogger) to include as context; 0 disables |
 | `nick_include` | True | Include user's nickname in the prompt |
-| `nick_strip` | True | Remove bot's nickname from responses |
+| `nick_strip` | True | Remove nick labels (`nick: `, `* nick: `, `<nick> `), the bot's own or anyone else's, from the start of responses, and tell the model not to write them |
 | `nick_prefix` | False | Prefix responses with user's nickname |
 | `reply_intact` | False | Send multi-line responses as separate messages |
 

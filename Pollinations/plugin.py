@@ -306,10 +306,48 @@ class Pollinations(callbacks.Plugin):
         content = re.sub(r"[ \t]{2,}", " ", content)
         return content.strip()
 
-    def _send_reply(self, irc, msg, channel, content, suffix="", tag=""):
+    # --- nick labels (same as the Gemini plugin) ----------------------------
+
+    @staticmethod
+    def _known_nicks(irc, msg, context):
+        """Nicks the model may have copied to the start of its answer: ours,
+        the asker's, everyone in the channel and whoever spoke in context
+        (they may have left since)."""
+        nicks = {irc.nick, msg.nick}
+        if msg.channel and msg.channel in irc.state.channels:
+            nicks.update(irc.state.channels[msg.channel].users)
+        for line in context.splitlines():
+            (nick, sep, _rest) = line.partition(": ")
+            if sep and " " not in nick:
+                # The log may show the nick with its channel prefix (@nick)
+                nicks.add(nick.lstrip("~&@%+!"))
+        nicks.discard("")
+        return nicks
+
+    @staticmethod
+    def _strip_labels(text, nicks):
+        """Removes "nick: ", "* nick: ", "<@nick> " and the like (also in
+        bold) from the start of text. Only for known nicks, so answers
+        starting with "Note: " or "<b>" are left alone."""
+        names = "|".join(
+            re.escape(n) for n in sorted(nicks, key=len, reverse=True)
+        )
+        fmt = r"[*_`\x02\x1d\x0f]*"
+        label = (
+            r"\s*(?:[*-]\s+)?" + fmt + r"(?:"
+            r"<[~&@%+!]*(?:" + names + r")>(?:" + fmt + r":?" + fmt + r"(?=\s))?"
+            r"|(?:" + names + r")" + fmt + r":" + fmt + r"(?=\s)"
+            r")\s*"
+        )
+        stripped = re.sub(r"^(?:" + label + r")+", "", text, flags=re.I)
+        # Nothing but a label: better to show it than to say nothing.
+        return stripped if stripped.strip() else text
+
+    def _send_reply(self, irc, msg, channel, content, suffix="", tag="", context=""):
         content = self._clean_markdown(content)
         if self.registryValue("nick_strip", msg.channel):
-            content = re.sub(r"^%s: " % (irc.nick), "", content)
+            nicks = self._known_nicks(irc, msg, context)
+            content = self._strip_labels(content, nicks)
         content = tag + content.rstrip() + suffix
 
         prefix = self.registryValue("nick_prefix", msg.channel)
@@ -334,7 +372,8 @@ class Pollinations(callbacks.Plugin):
             return True
             
         try:
-            if self.registryValue("nick_include", msg.channel):
+            nick_include = self.registryValue("nick_include", msg.channel)
+            if nick_include:
                 text = "%s: %s" % (msg.nick, text)
             
             prompt = self.registryValue("prompt", msg.channel).replace("$botnick", irc.nick)
@@ -386,6 +425,15 @@ class Pollinations(callbacks.Plugin):
 
             if extra_system:
                 messages.append({"role": "system", "content": extra_system})
+
+            if (nick_include or context) and self.registryValue("nick_strip", msg.channel):
+                messages[0]["content"] += (
+                    "\n\nMessages from the conversation start with the nick of "
+                    "whoever wrote them, added automatically so you can tell "
+                    "people apart. Never copy that format: write only your "
+                    "message, without starting it with a nick or a label like "
+                    '"nick:" or "<nick>".'
+                )
 
             messages.append({"role": "user", "content": text})
 
@@ -446,7 +494,7 @@ class Pollinations(callbacks.Plugin):
                 irc.reply("The AI service is currently unavailable, please try again in a moment.", prefixNick=False)
                 return True
 
-            self._send_reply(irc, msg, channel, content, suffix, tag)
+            self._send_reply(irc, msg, channel, content, suffix, tag, context)
 
             with self.dict_lock:
                 self.last_reply_time[msg.channel] = time.time()
