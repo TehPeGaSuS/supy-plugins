@@ -87,7 +87,7 @@ Options marked global apply to the whole bot; the others can be set globally, pe
 | `frequency_penalty` | `0` | -2.0 to 2.0. Only sent when changed. |
 | `nick_include` | `True` | Send the user's nick with each message, so the model can tell people apart. |
 | `nick_prefix` | `False` | Prefix replies with the user's nick. |
-| `nick_strip` | `True` | Remove `botnick: ` from the start of answers. |
+| `nick_strip` | `True` | Remove nick labels (`nick: `, `* nick: `, `<nick> `), the bot's own or anyone else's, from the start of answers, and tell the model not to write them. |
 | `reply_intact` | `False` | Keep the answer's line breaks instead of joining them into one reply. |
 | `full_reply` | `True` | Send the whole answer instead of holding the rest back for `@more`. |
 | `error_reply` | `True` | Reply with a short error when a command fails. |

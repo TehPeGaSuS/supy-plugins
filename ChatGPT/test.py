@@ -117,6 +117,51 @@ class ChatGPTTestCase(ChannelPluginTestCase):
         self.assertIn(self.irc.nick, messages[0]["content"])
         self.assertEqual(messages[-1], {"role": "user", "content": "%s: hi" % self.nick})
 
+    def testNickStripOthers(self):
+        cb = self.irc.getCallback("ChatGPT")
+        self.irc.state.channels[self.channel].addUser("PeGaSuS")
+        bot = self.irc.nick
+        for label in (
+            "* %s: " % self.nick,
+            "%s: " % self.nick,
+            "<PeGaSuS> ",
+            "<@pegasus> ",
+            "**PeGaSuS:** ",
+            "**<PeGaSuS>** ",
+            "\x02PeGaSuS\x02: ",
+            "<%s> PeGaSuS: " % bot,
+        ):
+            self.fake.reply = label + "Better a shaky hand, Dragon."
+            self.assertResponse("chat hi", "Better a shaky hand, Dragon.")
+            # the stored answer is clean too
+            stored = cb.history[(self.irc.network, self.channel)][-1]
+            self.assertEqual(stored["content"], "Better a shaky hand, Dragon.")
+        for reply in (
+            "Note: this stays",
+            "<b> is a tag",
+            "PeGaSuS, you again?",
+            "PeGaSuS is right: yes",
+            "*sighs* fine",
+        ):
+            self.fake.reply = reply
+            self.assertResponse("chat hi", reply)
+        self.assertIn("Never copy", self.fake.calls[-1]["messages"][0]["content"])
+        self.fake.reply = "<PeGaSuS> hi"
+        with conf.supybot.plugins.ChatGPT.nick_strip.context(False):
+            self.assertResponse("chat hi", "<PeGaSuS> hi")
+            self.assertNotIn(
+                "Never copy", self.fake.calls[-1]["messages"][0]["content"]
+            )
+
+    def testNickStripSpeakerWhoLeft(self):
+        cb = self.irc.getCallback("ChatGPT")
+        cb.history[(self.irc.network, self.channel)] = [
+            {"role": "user", "content": "Gone: hello"},
+            {"role": "assistant", "content": "hey"},
+        ]
+        self.fake.reply = "<Gone> hi"
+        self.assertResponse("chat hi", "hi")
+
     def testRequestOtherServer(self):
         with conf.supybot.plugins.ChatGPT.base_url.context(
             "https://api.groq.com/openai/v1"

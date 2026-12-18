@@ -248,6 +248,44 @@ class ChatGPT(callbacks.Plugin):
         for chunk in chunks[:maximum]:
             irc.reply(chunk, prefixNick=prefix, noLengthCheck=True)
 
+    # --- nick labels (same as the Gemini plugin) ----------------------------
+
+    @staticmethod
+    def _known_nicks(irc, msg, history, nick_include):
+        """Nicks the model may have copied to the start of its answer: ours,
+        the asker's, everyone in the channel and whoever spoke in history
+        (they may have left since)."""
+        nicks = {irc.nick, msg.nick}
+        if msg.channel and msg.channel in irc.state.channels:
+            nicks.update(irc.state.channels[msg.channel].users)
+        if nick_include:
+            for message in history:
+                if message["role"] == "user":
+                    (nick, sep, _rest) = message["content"].partition(": ")
+                    if sep and " " not in nick:
+                        nicks.add(nick)
+        nicks.discard("")
+        return nicks
+
+    @staticmethod
+    def _strip_labels(text, nicks):
+        """Removes "nick: ", "* nick: ", "<@nick> " and the like (also in
+        bold) from the start of text. Only for known nicks, so answers
+        starting with "Note: " or "<b>" are left alone."""
+        names = "|".join(
+            re.escape(n) for n in sorted(nicks, key=len, reverse=True)
+        )
+        fmt = r"[*_`\x02\x0f]*"
+        label = (
+            r"\s*(?:[*-]\s+)?" + fmt + r"(?:"
+            r"<[~&@%+!]*(?:" + names + r")>(?:" + fmt + r":?" + fmt + r"(?=\s))?"
+            r"|(?:" + names + r")" + fmt + r":" + fmt + r"(?=\s)"
+            r")\s*"
+        )
+        stripped = re.sub(r"^(?:" + label + r")+", "", text, flags=re.I)
+        # Nothing but a label: better to show it than to say nothing.
+        return stripped if stripped.strip() else text
+
     # --- command -----------------------------------------------------------
 
     def _request(self, channel, network, model, base_url, messages):
@@ -301,7 +339,9 @@ class ChatGPT(callbacks.Plugin):
                 ),
                 Raise=True,
             )
-        if self.registryValue("nick_include", channel, network):
+        nick_include = self.registryValue("nick_include", channel, network)
+        nick_strip = self.registryValue("nick_strip", channel, network)
+        if nick_include:
             text = "%s: %s" % (msg.nick, text)
         base_url = self.registryValue("base_url")
         model = self.registryValue("model", channel, network)
@@ -309,6 +349,13 @@ class ChatGPT(callbacks.Plugin):
         prompt = self.registryValue("prompt", channel, network).replace(
             "$botnick", irc.nick
         )
+        if nick_include and nick_strip:
+            prompt += (
+                "\n\nEach user message starts with the nick of whoever wrote "
+                "it, added automatically so you can tell people apart. Never "
+                "copy that format: write only your message, without starting "
+                'it with a nick or a label like "nick:" or "<nick>".'
+            )
         key = (network, channel or msg.nick)
         max_history = self.registryValue("max_history", channel, network)
         if max_history < 1:
@@ -366,8 +413,11 @@ class ChatGPT(callbacks.Plugin):
             else:
                 self._fail(irc, msg, _("No answer (%s).") % reason)
             return
-        if self.registryValue("nick_strip", channel, network):
-            content = re.sub(r"^%s: " % re.escape(irc.nick), "", content)
+        if nick_strip:
+            # The stripped answer is also what goes into the history below,
+            # so the model doesn't see its own labels and keep adding them.
+            nicks = self._known_nicks(irc, msg, history, nick_include)
+            content = self._strip_labels(content, nicks)
         prefix = self.registryValue("nick_prefix", channel, network)
         lines = [line for line in content.splitlines() if line.strip()]
         if not self.registryValue("reply_intact", channel, network):

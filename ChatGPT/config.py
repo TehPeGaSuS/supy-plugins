@@ -274,7 +274,8 @@ conf.registerChannelValue(
         True,
         _(
             """
-            Prevent the bot from starting replies with its own nick.
+            Prevent the bot from starting replies with a nick label, its own
+            or someone else's ("nick: ", "* nick: ", "<nick> ").
             """
         ),
     ),
