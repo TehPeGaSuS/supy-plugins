@@ -102,6 +102,44 @@ class OpenRouter(callbacks.Plugin):
         if excess:
             del hist[:excess]
 
+    # --- nick labels (same as the Gemini plugin) ----------------------------
+
+    @staticmethod
+    def _known_nicks(irc, msg, history, nick_include):
+        """Nicks the model may have copied to the start of its answer: ours,
+        the asker's, everyone in the channel and whoever spoke in history
+        (they may have left since)."""
+        nicks = {irc.nick, msg.nick}
+        if msg.channel and msg.channel in irc.state.channels:
+            nicks.update(irc.state.channels[msg.channel].users)
+        if nick_include:
+            for message in history:
+                if message["role"] == "user":
+                    (nick, sep, _rest) = message["content"].partition(": ")
+                    if sep and " " not in nick:
+                        nicks.add(nick)
+        nicks.discard("")
+        return nicks
+
+    @staticmethod
+    def _strip_labels(text, nicks):
+        """Removes "nick: ", "* nick: ", "<@nick> " and the like (also in
+        bold) from the start of text. Only for known nicks, so answers
+        starting with "Note: " or "<b>" are left alone."""
+        names = "|".join(
+            re.escape(n) for n in sorted(nicks, key=len, reverse=True)
+        )
+        fmt = r"[*_`\x02\x0f]*"
+        label = (
+            r"\s*(?:[*-]\s+)?" + fmt + r"(?:"
+            r"<[~&@%+!]*(?:" + names + r")>(?:" + fmt + r":?" + fmt + r"(?=\s))?"
+            r"|(?:" + names + r")" + fmt + r":" + fmt + r"(?=\s)"
+            r")\s*"
+        )
+        stripped = re.sub(r"^(?:" + label + r")+", "", text, flags=re.I)
+        # Nothing but a label: better to show it than to say nothing.
+        return stripped if stripped.strip() else text
+
     def _is_time_sensitive(self, text):
         if not text:
             return False
@@ -226,11 +264,9 @@ class OpenRouter(callbacks.Plugin):
         if not self.registryValue("enabled", channel):
             return
 
-        prompt_for_llm = (
-            f"{msg.nick}: {prompt}"
-            if self.registryValue("nick_include", channel)
-            else prompt
-        )
+        nick_include = self.registryValue("nick_include", channel)
+        nick_strip = self.registryValue("nick_strip", channel)
+        prompt_for_llm = f"{msg.nick}: {prompt}" if nick_include else prompt
 
         # --------------------------------------------------------------- #
         # Build API request
@@ -245,6 +281,13 @@ class OpenRouter(callbacks.Plugin):
             "$botnick", irc.nick
         )
         system_prompt = f"Current date: {date.today().isoformat()}\n{system_prompt}"
+        if nick_include and nick_strip:
+            system_prompt += (
+                "\n\nEach user message starts with the nick of whoever wrote "
+                "it, added automatically so you can tell people apart. Never "
+                "copy that format: write only your message, without starting "
+                'it with a nick or a label like "nick:" or "<nick>".'
+            )
 
         model_name = opts.get("model", self.registryValue("model", channel))
 
@@ -443,8 +486,11 @@ class OpenRouter(callbacks.Plugin):
         if use_web and not self.registryValue("web_show_sources", channel):
             content = self._strip_urls_and_citations(content)
 
-        if self.registryValue("nick_strip", channel):
-            content = re.sub(rf"^{re.escape(irc.nick)}: ?", "", content)
+        if nick_strip:
+            # The stripped answer is also what goes into the history below,
+            # so the model doesn't see its own labels and keep adding them.
+            nicks = self._known_nicks(irc, msg, history, nick_include)
+            content = self._strip_labels(content, nicks)
 
         if not content.strip():
             irc.error("The model returned an empty reply.")

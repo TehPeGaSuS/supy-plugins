@@ -128,6 +128,32 @@ class OpenRouterTestCase(PluginTestCase):
             contents = [m["content"] for m in FakeOpenAI.calls[-1]["messages"]]
             self.assertEqual(contents[1:], ["test: two", "hello", "test: three"])
 
+    def testNickStrip(self):
+        cb = self.irc.getCallback("OpenRouter")
+        for label in (f"{self.irc.nick}: ", "* test: ", "<test> ", "<@Test> ",
+                      "**test:** ", f"<{self.irc.nick}> test: "):
+            FakeOpenAI.response = completion(label + "Please, Dragon.")
+            self.assertResponse("chat hi", "Please, Dragon.")
+            # the stored answer is clean too
+            (hist,) = cb.history.values()
+            self.assertEqual(hist[-1]["content"], "Please, Dragon.")
+        self.assertIn("Never copy", FakeOpenAI.calls[-1]["messages"][0]["content"])
+        for reply in ("Note: this stays", "<b> is a tag", "test, you again?"):
+            FakeOpenAI.response = completion(reply)
+            self.assertResponse("chat hi", reply)
+        FakeOpenAI.response = completion("<test> hi")
+        with self.setting("nick_strip").context(False):
+            self.assertResponse("chat hi", "<test> hi")
+            self.assertNotIn("Never copy", FakeOpenAI.calls[-1]["messages"][0]["content"])
+
+    def testNickStripSpeakerFromHistory(self):
+        FakeOpenAI.response = completion("hey")
+        self.assertResponse("chat hi", "hey")
+        (hist,) = self.irc.getCallback("OpenRouter").history.values()
+        hist[0]["content"] = "Gone: hello"
+        FakeOpenAI.response = completion("<Gone> hi")
+        self.assertResponse("chat hi", "hi")
+
     def testHistoryDisabled(self):
         with self.setting("max_history").context(0):
             self.assertResponse("chat one", "hello")
