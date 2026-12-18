@@ -345,6 +345,45 @@ class Gemini(callbacks.Plugin):
             queries = 1
         return queries
 
+    # --- nick labels ---------------------------------------------------------
+
+    @staticmethod
+    def _known_nicks(irc, msg, history, nick_include):
+        """Nicks the model may have copied to the start of its answer: ours,
+        the asker's, everyone in the channel and whoever spoke in history
+        (they may have left since)."""
+        nicks = {irc.nick, msg.nick}
+        if msg.channel and msg.channel in irc.state.channels:
+            nicks.update(irc.state.channels[msg.channel].users)
+        if nick_include:
+            for content in history:
+                if content.role == "user" and content.parts:
+                    text = content.parts[0].text or ""
+                    (nick, sep, _rest) = text.partition(": ")
+                    if sep and " " not in nick:
+                        nicks.add(nick)
+        nicks.discard("")
+        return nicks
+
+    @staticmethod
+    def _strip_labels(text, nicks):
+        """Removes "nick: ", "* nick: ", "<@nick> " and the like (also in
+        bold) from the start of text. Only for known nicks, so answers
+        starting with "Note: " or "<b>" are left alone."""
+        names = "|".join(
+            re.escape(n) for n in sorted(nicks, key=len, reverse=True)
+        )
+        fmt = r"[*_`\x02\x0f]*"
+        label = (
+            r"\s*(?:[*-]\s+)?" + fmt + r"(?:"
+            r"<[~&@%+!]*(?:" + names + r")>(?:" + fmt + r":?" + fmt + r"(?=\s))?"
+            r"|(?:" + names + r")" + fmt + r":" + fmt + r"(?=\s)"
+            r")\s*"
+        )
+        stripped = re.sub(r"^(?:" + label + r")+", "", text, flags=re.I)
+        # Nothing but a label: better to show it than to say nothing.
+        return stripped if stripped.strip() else text
+
     # --- commands ------------------------------------------------------------
 
     def _ask(self, irc, msg, text, search=False):
@@ -397,6 +436,15 @@ class Gemini(callbacks.Plugin):
         if not prompt:
             prompt = self.registryValue("prompt", channel, network)
         prompt = prompt.replace("$botnick", irc.nick)
+        nick_include = self.registryValue("nick_include", channel, network)
+        nick_strip = self.registryValue("nick_strip", channel, network)
+        if nick_include and nick_strip:
+            prompt += (
+                "\n\nEach user message starts with the nick of whoever wrote "
+                "it, added automatically so you can tell people apart. Never "
+                "copy that format: write only your message, without starting "
+                'it with a nick or a label like "nick:" or "<nick>".'
+            )
         config = types.GenerateContentConfig(
             system_instruction=prompt,
             max_output_tokens=self.registryValue("max_tokens", channel, network),
@@ -421,7 +469,7 @@ class Gemini(callbacks.Plugin):
             config=config,
             history=history,
         )
-        if self.registryValue("nick_include", channel, network):
+        if nick_include:
             text = "%s: %s" % (msg.nick, text)
         log.debug(
             "Gemini: asking %s%s (history: %s turns, timeout: %ss)",
@@ -504,8 +552,17 @@ class Gemini(callbacks.Plugin):
                 why = _("Gemini gave no answer (%s).") % name
             self._fail(irc, msg, why)
             return
-        if self.registryValue("nick_strip", channel, network):
-            content = re.sub(r"^%s: " % re.escape(irc.nick), "", content)
+        new_history = chat.get_history(curated=True)
+        if nick_strip:
+            nicks = self._known_nicks(irc, msg, new_history, nick_include)
+            content = self._strip_labels(content, nicks)
+            # Clean the stored answer too, or the model sees its own labels
+            # in the history and keeps adding them.
+            if new_history and new_history[-1].role == "model":
+                for part in new_history[-1].parts or []:
+                    if part.text and not part.thought:
+                        part.text = self._strip_labels(part.text, nicks)
+                        break
         prefix = self.registryValue("nick_prefix", channel, network)
         lines = [line for line in content.splitlines() if line.strip()]
         if not lines:
@@ -518,7 +575,7 @@ class Gemini(callbacks.Plugin):
         else:
             for line in lines:
                 irc.reply(line, prefixNick=prefix)
-        self.history[key] = chat.get_history(curated=True)
+        self.history[key] = new_history
 
     def chat(self, irc, msg, args, text):
         """<text>

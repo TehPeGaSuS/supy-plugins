@@ -153,6 +153,50 @@ class GeminiTestCase(ChannelPluginTestCase):
         self.fake.reply = "%s: multi\n\nline" % self.irc.nick
         self.assertResponse("chat hi", "multi line")
 
+    def testNickStripOthers(self):
+        cb = self.irc.getCallback("Gemini")
+        self.irc.state.channels[self.channel].addUser("PeGaSuS")
+        bot = self.irc.nick
+        for label in (
+            "* %s: " % self.nick,
+            "%s: " % self.nick,
+            "<PeGaSuS> ",
+            "<@pegasus> ",
+            "**PeGaSuS:** ",
+            "**<PeGaSuS>** ",
+            "\x02PeGaSuS\x02: ",
+            "<%s> PeGaSuS: " % bot,
+        ):
+            self.fake.reply = label + "Better a shaky hand, Dragon."
+            self.assertResponse("chat hi", "Better a shaky hand, Dragon.")
+            # the stored answer is clean too
+            stored = cb.history[(self.irc.network, self.channel)][-1]
+            self.assertEqual(stored.parts[0].text, "Better a shaky hand, Dragon.")
+        for reply in (
+            "Note: this stays",
+            "<b> is a tag",
+            "PeGaSuS, you again?",
+            "PeGaSuS is right: yes",
+            "*sighs* fine",
+        ):
+            self.fake.reply = reply
+            self.assertResponse("chat hi", reply)
+        self.fake.reply = "<PeGaSuS> hi"
+        with conf.supybot.plugins.Gemini.nick_strip.context(False):
+            self.assertResponse("chat hi", "<PeGaSuS> hi")
+            self.assertNotIn(
+                "Never copy", self.fake.sent[-1].config.system_instruction
+            )
+
+    def testNickStripSpeakerWhoLeft(self):
+        cb = self.irc.getCallback("Gemini")
+        cb.history[(self.irc.network, self.channel)] = [
+            types.Content(role="user", parts=[types.Part(text="Gone: hello")]),
+            types.Content(role="model", parts=[types.Part(text="hey")]),
+        ]
+        self.fake.reply = "<Gone> hi"
+        self.assertResponse("chat hi", "hi")
+
     def testReplyIntact(self):
         self.fake.reply = "%s: line one\n\nline two" % self.irc.nick
         with conf.supybot.plugins.Gemini.reply_intact.context(True):
@@ -430,7 +474,7 @@ class GeminiTestCase(ChannelPluginTestCase):
         with conf.supybot.plugins.Gemini.prompt.context("Be RUDE"):
             self.assertNotError("gemini search hi")
             self.assertNotIn("RUDE", self.fake.sent[-1].config.system_instruction)
-            self.assertEqual(self._chatPrompt(), "Be RUDE")
+            self.assertTrue(self._chatPrompt().startswith("Be RUDE\n\nEach user"))
 
     def testSearchWithoutSearchingCountsOne(self):
         # Google's quota counts the request even if the model didn't search
