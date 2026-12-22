@@ -21,7 +21,7 @@ KEY = 'SECRETKEY123'
 
 
 class HoroscopeTestCase(ChannelPluginTestCase):
-    plugins = ('Horoscope', 'Config')
+    plugins = ('Horoscope', 'Config', 'Utilities')
     config = {'supybot.reply.whenAddressedBy.chars': '@'}
 
     def setUp(self):
@@ -32,6 +32,8 @@ class HoroscopeTestCase(ChannelPluginTestCase):
         g.refreshHours.setValue(8)
         g.cooldown.setValue(0)
         g.enabled.setValue(True)
+        g.fullReply.setValue(True)
+        g.maxLines.setValue(3)
         self.cb = self.irc.getCallback('Horoscope')
         self.cb.store = plugin.Store(
             os.path.join(tempfile.mkdtemp(), 'x', 'h.json'))
@@ -69,6 +71,58 @@ class HoroscopeTestCase(ChannelPluginTestCase):
                 '[$sign] $content ($link) $nope'):
             self.assertResponse('horoscope leo', '[Leo] Text 1 & more. Bye. '
                                 '(https://fyf.example/leo.html) $nope')
+
+    def _lines(self, words, command='horoscope leo', checkSize=True):
+        self.answer = json.dumps({
+            'ok': True, 'title': 'T', 'link': 'L',
+            'content': ' '.join('é%i' % i for i in range(words))}).encode()
+        self.cb.store.data['cache'].clear()
+        # Not getMsg, it removes the nick prefix.
+        self.irc.feedMsg(ircmsgs.privmsg(
+            self.channel, '@' + command, prefix=self.prefix))
+        msgs = []
+        end = time.time() + 1
+        while time.time() < end:
+            drivers.run()
+            m = self.irc.takeMsg()
+            if m:
+                msgs.append(m)
+            time.sleep(0.01)
+        if checkSize:
+            for m in msgs:
+                sent = ':%s@%s %s' % (
+                    self.irc.prefix.split('@')[0], 'h' * 63, m)
+                self.assertLessEqual(len(sent.encode()), 512)
+        return [m.args[1] for m in msgs]
+
+    def testFullReply(self):
+        with conf.supybot.reply.withNickPrefix.context(True):
+            lines = self._lines(200)
+        self.assertIn(len(lines), (2, 3))
+        self.assertTrue(lines[0].startswith(self.nick + ': T :: L :: é0 é1 '))
+        self.assertFalse(lines[1].startswith(self.nick))
+        # nothing lost, no word cut
+        words = ' '.join(lines).split()
+        self.assertEqual(words[5:], ['é%i' % i for i in range(200)])
+
+    def testFullReplyStopsAtMaxLines(self):
+        lines = self._lines(1000)
+        self.assertEqual(len(lines), 3)
+        self.assertRegex(lines[-1], 'é\\d+…$')
+        with conf.supybot.plugins.Horoscope.maxLines.context(1):
+            self.assertEqual(len(self._lines(1000)), 1)
+
+    def testWithoutFullReply(self):
+        with conf.supybot.plugins.Horoscope.fullReply.context(False):
+            lines = self._lines(200, checkSize=False)
+        self.assertEqual(len(lines), 1)
+        self.assertRegex(lines[0], 'more message')
+
+    def testNested(self):
+        # Limnoria splits this one itself, and can be a byte over.
+        lines = self._lines(200, 'echo [horoscope leo]', checkSize=False)
+        self.assertEqual(len(lines), 1)
+        self.assertRegex(lines[0], 'more message')
 
     def testEntryWithOtherFields(self):
         self.cb.store.data['cache']['leo'] = {

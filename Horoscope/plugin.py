@@ -58,6 +58,7 @@ SIGNS = ('aries', 'taurus', 'gemini', 'cancer', 'leo', 'virgo', 'libra',
 
 TIMEOUT = 15
 MAX_BYTES = 512 * 1024
+HOST_LENGTH = 63        # longest host a server shows
 RETRY_AFTER = 300       # seconds before trying again after a failure
 
 MESSAGES = {
@@ -235,6 +236,25 @@ class Horoscope(callbacks.Plugin):
             prefix = chars[0] if chars else irc.nick + ': '
         return ircutils.bold('%shoroscope %s' % (prefix, args))
 
+    def _sendFull(self, irc, msg, text):
+        """Sends the text as up to maxLines messages, without 'more'."""
+        # Room for the nick prefix is kept on every line, only the first
+        # one has it.
+        length = 512 - irc._replyOverhead(msg, prefixNick=None)
+        # Limnoria doesn't notice when our own host changes (cloak, vhost),
+        # so leave room for the longest one.
+        host = irc.prefix.rpartition('@')[2]
+        length -= max(0, HOST_LENGTH - len(host))
+        maximum = self.registryValue('maxLines', msg.channel, irc.network)
+        lines = ircutils.wrap(text, length)
+        if len(lines) > maximum:
+            # Split again with room for the ellipsis.
+            lines = ircutils.wrap(text, length - len('…'.encode()))[:maximum]
+            lines[-1] = lines[-1].rstrip() + '…'
+        for (i, line) in enumerate(lines):
+            irc.reply(line, prefixNick=False if i else None,
+                      noLengthCheck=True)
+
     def _usage(self, irc, msg, problem=''):
         irc.reply(problem + MESSAGES['usage'] % {
             'cmd': self._command(irc, msg, '<sign>'),
@@ -280,9 +300,15 @@ class Horoscope(callbacks.Plugin):
 
         # An old horoscope needs no warning, the title has its date.
         template = self.registryValue('format', channel, irc.network)
-        irc.reply(string.Template(template).safe_substitute(
+        text = string.Template(template).safe_substitute(
             title=entry['title'], link=entry['link'],
-            content=entry['content'], sign=name))
+            content=entry['content'], sign=name)
+        # Another command that takes the output needs it in one piece.
+        if self.registryValue('fullReply', channel, irc.network) and \
+                not irc.nested:
+            self._sendFull(irc, msg, text)
+        else:
+            irc.reply(text)
     horoscope = wrap(horoscope, [optional('text')])
 
 

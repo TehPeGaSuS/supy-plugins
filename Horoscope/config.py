@@ -63,6 +63,15 @@ conf.registerChannelValue(Horoscope, 'format',
     registry.String('$title :: $link :: $content', _("""What a horoscope
     looks like. Variables: $title, $link, $content and $sign.""")))
 
+conf.registerChannelValue(Horoscope, 'fullReply',
+    registry.Boolean(True, _("""Send a long horoscope as several messages at
+    once, whatever supybot.reply.mores.instant says. If False, people use the
+    'more' command for the rest.""")))
+
+conf.registerChannelValue(Horoscope, 'maxLines',
+    registry.PositiveInteger(3, _("""Most messages sent for one horoscope
+    when fullReply is on. A longer one is cut and ends with "…".""")))
+
 conf.registerChannelValue(Horoscope, 'cooldown',
     registry.NonNegativeInteger(10, _("""Seconds between two horoscopes in
     the same channel. 0 disables it.""")))

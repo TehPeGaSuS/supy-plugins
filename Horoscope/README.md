@@ -33,4 +33,6 @@ The API key is a private setting: it isn't shown in help, replies or logs.
 | `refreshHours` | global | `8` | Fetch again after this many hours. |
 | `enabled` | channel | `True` | Whether the command works in the channel. |
 | `format` | channel | `$title :: $link :: $content` | What a horoscope looks like. `$sign` works too. |
+| `fullReply` | channel | `True` | Send a long horoscope as several messages at once. If `False`, people use `more`. |
+| `maxLines` | channel | `3` | Most messages per horoscope with `fullReply`; a longer one ends with `…`. |
 | `cooldown` | channel | `10` | Seconds between horoscopes in a channel, `0` for none. |
