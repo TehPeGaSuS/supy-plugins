@@ -252,7 +252,7 @@ class Horoscope(callbacks.Plugin):
             lines = ircutils.wrap(text, length - len('…'.encode()))[:maximum]
             lines[-1] = lines[-1].rstrip() + '…'
         for (i, line) in enumerate(lines):
-            irc.reply(line, prefixNick=False if i else None,
+            irc.reply(line.strip(), prefixNick=False if i else None,
                       noLengthCheck=True)
 
     def _usage(self, irc, msg, problem=''):

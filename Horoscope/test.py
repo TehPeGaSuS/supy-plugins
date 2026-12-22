@@ -101,6 +101,8 @@ class HoroscopeTestCase(ChannelPluginTestCase):
         self.assertIn(len(lines), (2, 3))
         self.assertTrue(lines[0].startswith(self.nick + ': T :: L :: é0 é1 '))
         self.assertFalse(lines[1].startswith(self.nick))
+        for line in lines:
+            self.assertEqual(line, line.strip())
         # nothing lost, no word cut
         words = ' '.join(lines).split()
         self.assertEqual(words[5:], ['é%i' % i for i in range(200)])
