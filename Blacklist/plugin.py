@@ -43,6 +43,18 @@ class Blacklist(callbacks.Plugin):
         self.net.plugin = self
         self._reschedule_all(irc)
 
+    def die(self):
+        # Left behind, our timers would fire on this unloaded instance and
+        # overwrite the database with its outdated copy, losing every ban
+        # added since the reload. The next load re-arms them from the DB.
+        for name in list(schedule.schedule.events):
+            if isinstance(name, str) and name.startswith('Blacklist:'):
+                try:
+                    schedule.removeEvent(name)
+                except KeyError:
+                    pass  # fired meanwhile
+        super().die()
+
     # -----------------------------------------------------------------
     # DB persistence, schema & migration
     # -----------------------------------------------------------------

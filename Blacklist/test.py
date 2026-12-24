@@ -1353,3 +1353,20 @@ class BlacklistTestCase(ChannelPluginTestCase):
         self.assertTrue(any(m.args[1:] == ('-b', '*!*@h0.example') for m in msgs))
         self.assertTrue(any(m.args[1:] == ('+b', '*!*@bad.host') for m in msgs))
         self.assertEqual(self._kicked(msgs), ['x'])
+
+    def testReloadDoesNotLoseBansAddedAfterIt(self):
+        self._takeAll(self.assertNotError('blacklist timer foo 60 spamming'))
+        old = self._cb()
+        name = old._event_name('channel', self.channel, 1)
+        self.assertIn(name, schedule.schedule.events)
+        old.die()
+        self.assertNotIn(name, schedule.schedule.events)
+        new = type(old)(self.irc)
+        self.assertIn(name, schedule.schedule.events)
+        new._internal_add(self.channel, 'dave!*@*', 'someop', 'later')
+        schedule.schedule.events[name](self.irc.network, 'channel',
+                                       self.channel, 1, 'full')
+        with open(new.dbfile) as f:
+            entries = json.load(f)['channels'][self.channel]['entries']
+        self.assertEqual(list(entries), ['dave!*@*'])
+        new.die()
