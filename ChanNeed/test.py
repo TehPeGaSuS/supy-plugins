@@ -22,6 +22,7 @@ class Helpers:
         self.net = conf.supybot.networks.get(self.irc.network)
         self.net.channels().add(CHAN)
         self._undo = []
+        self._set(self.cfg.enabled.get(CHAN), True)
         # Jumping ahead in time would look like a ping timeout.
         self._set(conf.supybot.protocols.irc.ping, False)
         self.irc.feedMsg(self._line('376 %s :End of /MOTD'))
@@ -106,6 +107,24 @@ class ChanNeedTestCase(Helpers, PluginTestCase):
         self.net.channels().discard(CHAN)
         self._ask('unban')
         self.assertEqual(self._fail('474'), [])
+        self.assertEqual(self._after(3000), [])
+
+    def testDoesNothingUnlessEnabled(self):
+        self.assertFalse(self.cfg.enabled._default)
+        self._set(self.cfg.enabled.get(CHAN), False)
+        self._ask('op', 'unban', 'invite')
+        self.assertEqual(self._fail('474'), [])
+        self.assertEqual(self._after(3000), [])
+        self._joined()
+        self.assertEqual(self._after(10), [])
+        self._mode('+o')
+        self.assertEqual(self._mode('-o'), [])
+        self.assertRegexp('channeed status', 'not waiting')
+        self.assertRegexp('channeed retry ' + CHAN, 'ChanNeed.enabled on')
+
+    def testStopsWhenDisabledMeanwhile(self):
+        self._fail('474')
+        self._set(self.cfg.enabled.get(CHAN), False)
         self.assertEqual(self._after(3000), [])
 
     def testRetryOff(self):
@@ -269,6 +288,7 @@ class ChanNeedTestCase(Helpers, PluginTestCase):
         self.assertRegexp('channeed retry ' + CHAN, 'ask.op on')
         self._mode('+o')
         self.assertRegexp('channeed retry ' + CHAN, 'already in')
+        self._set(self.cfg.enabled.get('#other'), True)
         self.assertRegexp('channeed retry #other', "isn't in my channel list")
 
     def testReloadPicksUpWhereItWas(self):

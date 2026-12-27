@@ -136,9 +136,14 @@ class ChanNeed(callbacks.Plugin):
         return (self.registryValue('retryInterval', network=irc.network),
                 self.registryValue('retryMaxInterval', network=irc.network))
 
+    def _enabled(self, irc, channel):
+        return self.registryValue('enabled', channel, irc.network)
+
     def _wanted(self, irc, channel):
-        """Whether the channel is in the bot's list (`part` removes it)."""
-        return channel in conf.supybot.networks.get(irc.network).channels()
+        """Whether to get into the channel: we're enabled there, and it's in
+        the bot's list (`part` removes it)."""
+        return self._enabled(irc, channel) and \
+            channel in conf.supybot.networks.get(irc.network).channels()
 
     def _opped(self, irc, channel):
         return irc.nick in irc.state.channels[channel].ops
@@ -263,6 +268,8 @@ class ChanNeed(callbacks.Plugin):
     def _fixMode(self, irc, channel):
         """Deals with the mode that kept us out."""
         why, until = self._fix.pop(self._key(irc, channel), (None, 0))
+        if not self._enabled(irc, channel):
+            return
         modes = irc.state.channels[channel].modes
         if time.time() > until or MODES[why] not in modes:
             return
@@ -298,6 +305,7 @@ class ChanNeed(callbacks.Plugin):
     def _needOp(self, irc, channel):
         """Asks for op, now or when enough time has passed, until we get it."""
         if channel not in irc.state.channels or self._opped(irc, channel) \
+                or not self._enabled(irc, channel) \
                 or not self.registryValue('ask.op', channel, irc.network):
             return
         key = self._key(irc, channel)
@@ -344,7 +352,7 @@ class ChanNeed(callbacks.Plugin):
         for channel in list(irc.state.channels):
             self._schedule('settle', self._key(irc, channel), delay, self._settle)
         for channel in conf.supybot.networks.get(irc.network).channels():
-            if channel in irc.state.channels:
+            if channel in irc.state.channels or not self._enabled(irc, channel):
                 continue
             # Kicked, and told not to come back by itself?
             if conf.get(conf.supybot.plugins.Channel.alwaysRejoin, channel, irc.network):
@@ -374,6 +382,9 @@ class ChanNeed(callbacks.Plugin):
 
         Tries again right now to get into <channel> or, if the bot is there
         without op, asks services for it."""
+        if not self._enabled(irc, channel):
+            irc.error("I'm not enabled in %s. To turn me on: config channel %s plugins.ChanNeed.enabled on"
+                      % (channel, channel), Raise=True)
         key = self._key(irc, channel)
         if channel not in irc.state.channels:
             if not self._wanted(irc, channel):

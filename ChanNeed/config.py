@@ -54,6 +54,9 @@ class LeaveRemoveReplace(registry.OnlySomeStrings):
 
 ChanNeed = conf.registerPlugin('ChanNeed')
 
+conf.registerChannelValue(ChanNeed, 'enabled',
+    registry.Boolean(False, _("""Whether the plugin does anything for this channel. The other settings only matter
+    where this is on.""")))
 conf.registerChannelValue(ChanNeed, 'retry',
     registry.Boolean(True, _("""Whether the bot keeps trying to join this channel, if it's in the bot's list, after
     a failed join.""")))

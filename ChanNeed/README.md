@@ -10,10 +10,12 @@ It works like Eggdrop's "need" events and `need.tcl`.
 
 ```
 load ChanNeed
+config channel #channel plugins.ChanNeed.enabled on
 ```
 
-That's enough for the bot to keep trying to join the channels in its list. To
-stop, use `part #channel`, which takes the channel off the list.
+It does nothing in channels where it isn't enabled. Where it is, the bot keeps
+trying to join, as long as the channel is in its list (`part #channel` takes it
+off). For every channel, use `config plugins.ChanNeed.enabled on`.
 
 Asking ChanServ is off by default. The bot must be logged in to its services
 account (SASL or NickServ), and that account needs enough access on the channel.
@@ -25,7 +27,7 @@ config channel #channel plugins.ChanNeed.ask.unban on
 config channel #channel plugins.ChanNeed.ask.invite on
 ```
 
-or everywhere, with `config plugins.ChanNeed.ask.op on` and so on.
+or for every enabled channel, with `config plugins.ChanNeed.ask.op on` and so on.
 
 ## What it does
 
@@ -76,6 +78,7 @@ All start with `plugins.ChanNeed.`
 
 | Setting | Default | What |
 |---|---|---|
+| `enabled` | off | Do anything at all (per channel) |
 | `retry` | on | Keep trying to join (per channel) |
 | `retryInterval` | 60 | Seconds until the second attempt; doubles each time |
 | `retryMaxInterval` | 600 | Longest wait between attempts |
