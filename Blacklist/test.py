@@ -512,6 +512,48 @@ class BlacklistTestCase(ChannelPluginTestCase):
                 self.assertEqual(text[0] == ' ', said[0] == ' ', text)
                 self.assertEqual(text[-1] == ' ', said[-1] == ' ', text)
 
+    def _commands(self):
+        """{'exempt add': its English help} for every command."""
+        cb = self._cb()
+        out = {}
+        for prefix, group in (('', cb), ('exempt ', cb.exempt), ('net ', cb.net)):
+            for name in group.listCommands():
+                if ' ' not in name:
+                    out[prefix + name] = getattr(group, name).__doc__
+        return out
+
+    def testEveryCommandHelpIsTranslated(self):
+        import re
+        from . import messages
+        shape = lambda syntax: re.sub('<[^>]*>', '<>', syntax)
+        english = self._commands()
+        self.assertEqual(set(messages.HELP), set(messages.LANGUAGES) - {'en'})
+        for table in messages.HELP.values():
+            self.assertEqual(set(table), set(english))
+            for name, (syntax, text) in table.items():
+                lines = [l.strip() for l in english[name].strip().splitlines()]
+                self.assertEqual(bool(text), len(lines) > 1, name)
+                if '<' in lines[0]:
+                    # Same arguments in the same order, same literal words.
+                    self.assertEqual(shape(syntax), shape(lines[0]), name)
+                for arg in re.findall('<[^>]*>', text):
+                    self.assertIn(arg, syntax, name)
+
+    def testPortugueseHelp(self):
+        self.assertRegexp('help blacklist add', 'Adds a mask to the blacklist')
+        with self._portuguese():
+            self.assertRegexp('help blacklist add',
+                              r'blacklist add \[<canal>\] \[--force\] <nick\|mask> \[<motivo>\]\x02?\) -- '
+                              'Adiciona uma mask à lista de bans')
+            self.assertRegexp('help blacklist exempt remove', 'Remove <mask> das excepções do canal')
+            self.assertRegexp('help blacklist net timer', 'temporário em toda a rede')
+            # Missing arguments give the same help.
+            self.assertRegexp('blacklist delete', 'Remove um ban da lista')
+            self.assertRegexp('blacklist exempt add', 'às excepções do canal')
+            with conf.supybot.reply.showSimpleSyntax.context(True):
+                self.assertRegexp('blacklist delete', r'delete \[<canal>\] <mask\|ID>$')
+        self.assertRegexp('blacklist delete', 'Removes a mask by its string')
+
     def testPortugueseReplies(self):
         with self._portuguese():
             msgs = self._takeAll(self.getMsg('blacklist add foo'))

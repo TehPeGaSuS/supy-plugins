@@ -62,7 +62,7 @@ class BanmaskNumber(registry.Integer):
 Blacklist = conf.registerPlugin('Blacklist')
 
 conf.registerChannelValue(Blacklist, 'language',
-        Language('en', """Sets the language of the plugin's replies and default kick reasons: 'en' or 'pt'. Limnoria's own
+        Language('en', """Sets the language of the plugin's replies, command help and default kick reasons: 'en' or 'pt'. Limnoria's own
         messages aren't affected."""))
 
 conf.registerChannelValue(Blacklist, 'maxInlineEntries',

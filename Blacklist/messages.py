@@ -3,8 +3,8 @@ Blacklist's messages in other languages.
 
 The English text in the code is the key. {names} are filled in afterwards, so
 a translation may put them in any order but must not rename them. Anything
-missing here is said in English. To add a language, add its table to
-LANGUAGES; a test checks that no message was forgotten.
+missing here is said in English. To add a language, add its tables to
+LANGUAGES and HELP; tests check that nothing was forgotten.
 """
 
 PT = {
@@ -159,7 +159,74 @@ DEFAULT_REASONS = (
     "Nice try. The ban hammer doesn't swing at the one holding it.",
 )
 
+# Command help: the arguments, then the description (empty if the English help
+# has none). Words outside <...> are typed as they are, so they stay the same.
+HELP_PT = {
+    'bantype': ('Mostra os tipos de mask disponíveis.', ''),
+    'add': ('[<canal>] [--force] <nick|mask> [<motivo>]',
+        'Adiciona uma mask à lista de bans. O ban fica guardado, mas o +b é removido do canal ao fim de '
+        'algum tempo. Recusa masks que correspondam a mais pessoas do que o maxBanMatches permite, ou que '
+        'já estejam abrangidas por outro ban, a não ser que uses --force.'),
+    'delete': ('[<canal>] <mask|ID>',
+        'Remove um ban da lista, pela mask ou pelo número (ID).'),
+    'timer': ('[<canal>] [--force] <nick|mask> [<minutos>] [<motivo>]',
+        'Adiciona um ban temporário. Se não indicares os minutos, usa o banTimerExpiry. Com --force, ignora '
+        'o maxBanMatches e os bans que já abrangem a mask, tal como no add.'),
+    'reason': ('[<canal>] <mask|ID> <motivo>',
+        'Altera o motivo de um ban que já está na lista.'),
+    'extend': ('[<canal>] <mask|ID> <minutos>',
+        'Faz com que um ban expire daqui a <minutos>. Quando expirar, é removido do canal e da lista.'),
+    'search': ('[<canal>] <texto>',
+        'Procura na lista de bans do canal as entradas com <texto> na mask, no motivo ou no nome de quem as '
+        'adicionou (não distingue maiúsculas de minúsculas).'),
+    'clear': ('<canal> confirm',
+        'Limpa TODA a lista de bans de <canal> e remove do canal todos os bans que lá estavam. Tens mesmo de '
+        'escrever a palavra "confirm".'),
+    'stats': ('[<canal>]', ''),
+    'stale': ('[<canal>] [<dias>]',
+        'Mostra as entradas que não alcançaram ninguém nos últimos <dias> dias (30 por omissão), começando '
+        'pelas mais antigas. Para as que nunca alcançaram ninguém, conta a data em que foram adicionadas. São '
+        'boas candidatas a remover, para manter curta a lista de bans do canal.'),
+    'list': ('[<canal>]',
+        'Mostra a lista de bans, há quanto tempo foram adicionados e quanto tempo lhes falta.'),
+    'kick': ('[<canal>] <nick> [<motivo>]', ''),
+
+    'exempt add': ('[<canal>] <nick> <mask> | [<canal>] <mask>',
+        'Adiciona <mask> às excepções do canal, sem substituir as que já existem. Se indicares <nick>, fica '
+        'associada a esse nome. Quem corresponder não pode ser banido com add ou timer, os bans manuais que o '
+        'abranjam não são guardados e pode entrar no canal à vontade.'),
+    'exempt remove': ('[<canal>] <nick> [<mask>] | [<canal>] <mask>',
+        'Remove <mask> das excepções do canal ou, se indicares só <nick>, todas as masks associadas a esse nome.'),
+    'exempt list': ('[<canal>] [<nick>]',
+        'Mostra as excepções do canal, agrupadas por nome, ou só as de <nick>.'),
+
+    'net add': ('[--force] <nick|mask> [<motivo>]',
+        'Adiciona <nick|mask> à lista de bans da rede e aplica logo o ban e o kick em todos os canais que usam '
+        'essa lista. Recusa masks que correspondam a mais pessoas do que o maxBanMatches de um canal permite, '
+        'ou que já estejam abrangidas por outro ban da rede, a não ser que uses --force.'),
+    'net delete': ('<mask|ID>', ''),
+    'net timer': ('[--force] <nick|mask> [<minutos>] [<motivo>]',
+        'Adiciona um ban temporário em toda a rede. Se não indicares os minutos, usa o netTimerExpiry. Com '
+        '--force, ignora o maxBanMatches e os bans que já abrangem a mask, tal como no net add.'),
+    'net list': ('não precisa de argumentos', ''),
+    'net search': ('<texto>', ''),
+    'net clear': ('confirm',
+        'Limpa TODA a lista de bans da rede. Tens mesmo de escrever a palavra "confirm".'),
+    'net stale': ('[<dias>]',
+        'Mostra as entradas da rede que não alcançaram ninguém nos últimos <dias> dias (30 por omissão), '
+        'começando pelas mais antigas. Para as que nunca alcançaram ninguém, conta a data em que foram '
+        'adicionadas.'),
+    'net exemptadd': ('<nick> <mask> | <mask>',
+        'Adiciona <mask> às excepções da rede, sem substituir as que já existem. Se indicares <nick>, fica '
+        'associada a esse nome.'),
+    'net exemptremove': ('<nick> [<mask>] | <mask>',
+        'Remove <mask> das excepções da rede ou, se indicares só <nick>, todas as masks associadas a esse nome.'),
+    'net exemptlist': ('[<nick>]',
+        'Mostra as excepções da rede, agrupadas por nome, ou só as de <nick>.'),
+}
+
 LANGUAGES = {'en': {}, 'pt': PT}
+HELP = {'pt': HELP_PT}
 
 
 def translate(lang, text, **values):

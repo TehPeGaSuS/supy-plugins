@@ -127,17 +127,37 @@ class Blacklist(callbacks.Plugin):
     # Language
     # -----------------------------------------------------------------
 
+    def _langFor(self, msg, words):
+        """The language to answer `msg` in; `words` may name a channel."""
+        channel = msg.channel if msg is not None else None
+        if not channel:
+            for word in words:
+                if isinstance(word, str) and ircutils.isChannel(word):
+                    channel = word
+                    break
+        return self.registryValue('language', channel)
+
+    def getCommandHelp(self, command, simpleSyntax=None):
+        """Also what a command called with wrong arguments replies."""
+        msg = dynamic.msg
+        words = msg.args[-1].split() if msg is not None else ()
+        name = command[1:] if command[0] == self.canonicalName() else command
+        doc = messages.HELP.get(self._langFor(msg, words), {}).get(' '.join(name))
+        if doc is None:
+            return super().getCommandHelp(command, simpleSyntax)
+        if simpleSyntax is None:
+            irc = dynamic.irc
+            simpleSyntax = conf.get(conf.supybot.reply.showSimpleSyntax,
+                                    channel=msg.channel if msg is not None else None,
+                                    network=irc.network if irc is not None else None)
+        show = callbacks.getSyntax if simpleSyntax else callbacks.getHelp
+        return show(None, name=callbacks.formatCommand(command), doc='\n'.join(filter(None, doc)))
+
     def callCommand(self, command, irc, msg, *args, **kwargs):
         """Replies are in the language of the channel the command was sent
         in, or, in private, of the channel it names."""
-        channel = msg.channel
-        if not channel:
-            for arg in (args[0] if args else ()):
-                if isinstance(arg, str) and ircutils.isChannel(arg):
-                    channel = arg
-                    break
         before = getattr(self._context, 'lang', None)  # nested commands
-        self._context.lang = self.registryValue('language', channel)
+        self._context.lang = self._langFor(msg, args[0] if args else ())
         try:
             super().callCommand(command, irc, msg, *args, **kwargs)
         finally:

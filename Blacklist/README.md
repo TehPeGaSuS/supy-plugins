@@ -260,7 +260,7 @@ original expiry time.
 
 ## Languages
 
-Replies, lists and the default kick reasons can be in Portuguese, per channel:
+Replies, lists, command help and the default kick reasons can be in Portuguese, per channel:
 
 ```
 config channel #channel plugins.Blacklist.language pt
@@ -269,11 +269,12 @@ config channel #channel plugins.Blacklist.language pt
 A reply is in the language of the channel the command was sent in or, in
 private, of the channel it names; a kick is in the language of its own channel.
 Set `config plugins.Blacklist.language pt` for the default everywhere. Your own
-reasons and settings are used as you wrote them. Command help and Limnoria's own
-messages, such as permission errors, are not covered.
+reasons and settings are used as you wrote them. Command names stay in English,
+and so do the descriptions of the settings and Limnoria's own messages, such as
+permission errors.
 
-To add a language, add its table to `messages.py`. A test checks that no message
-was forgotten.
+To add a language, add its tables to `messages.py`. Tests check that nothing was
+forgotten.
 
 ## Configuration
 
