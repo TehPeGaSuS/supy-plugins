@@ -50,11 +50,36 @@ conf.registerChannelValue(
             """
             Channels and/or nicks to announce joins to. People talking in one
             of these channels may also use the search commands for this
-            channel.
+            channel. If empty, the channel's ops get a notice or, when the
+            bot has no op, the alertNicks a message.
             """
         ),
     ),
     opSettable=False,
+)
+
+conf.registerChannelValue(
+    NickTracker,
+    "alertNicks",
+    registry.SpaceSeparatedSetOfStrings(
+        set(),
+        _(
+            """
+            Nicks to message when the channel has no targets and the bot has
+            no op there.
+            """
+        ),
+    ),
+    opSettable=False,
+)
+
+conf.registerChannelValue(
+    NickTracker,
+    "trackNickChanges",
+    registry.Boolean(
+        True,
+        _("""Whether nick changes are tracked and announced like joins."""),
+    ),
 )
 
 conf.registerChannelValue(
@@ -76,7 +101,7 @@ conf.registerChannelValue(
     NickTracker,
     "specialPatterns",
     registry.SpaceSeparatedListOfStrings(
-        ["*!uid*@*:$user@$host", "*!sid*@*:$user@$host"],
+        ["*!uid[0-9]*@*:$user@$host", "*!sid[0-9]*@*:$user@$host"],
         _(
             """
             List of mask:pattern pairs. When nick!user@host matches the

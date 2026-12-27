@@ -296,7 +296,8 @@ class NickTracker(callbacks.Plugin):
         if ircutils.strEqual(msg.nick, irc.nick) or ircutils.strEqual(new, irc.nick):
             return
         for channel in msg.tagged("channels") or ():
-            self._seen(irc, channel, new, msg.user, msg.host)
+            if self.registryValue("trackNickChanges", channel, irc.network):
+                self._seen(irc, channel, new, msg.user, msg.host)
 
     def _seen(self, irc, channel, nick, user, host):
         if not self.registryValue("enabled", channel, irc.network):
@@ -314,8 +315,12 @@ class NickTracker(callbacks.Plugin):
 
     def _announce(self, irc, channel, nick, nicks):
         targets = self.registryValue("targets", channel, irc.network)
+        to_ops = False
         if not targets:
-            return
+            state = irc.state.channels.get(channel)
+            to_ops = state is not None and irc.nick in state.ops
+            targets = [channel] if to_ops else self.registryValue(
+                "alertNicks", channel, irc.network)
         per_line = self.registryValue("announce.nicks.perLine", channel, irc.network)
         max_lines = self.registryValue("announce.nicks.lines", channel, irc.network)
         sep = self.registryValue("announce.nicks.separator", channel, irc.network)
@@ -341,15 +346,19 @@ class NickTracker(callbacks.Plugin):
                 if remaining and i == len(chunks) - 1:
                     line += " (+%d %s)" % (remaining, others)
                 if colour:
-                    out = "[%s] %s %s: %s" % (
-                        ircutils.mircColor(channel, "blue"),
+                    source = ircutils.mircColor(channel, "blue")
+                    out = "%s %s: %s" % (
                         ircutils.mircColor(nick, "red"),
                         text,
                         ircutils.mircColor(line, "red"),
                     )
                 else:
-                    out = "[%s] %s %s: %s" % (channel, nick, text, line)
-                irc.queueMsg(ircmsgs.privmsg(target, out))
+                    source = channel
+                    out = "%s %s: %s" % (nick, text, line)
+                if to_ops:
+                    irc.queueMsg(ircmsgs.notice("@" + target, out))
+                else:
+                    irc.queueMsg(ircmsgs.privmsg(target, "[%s] %s" % (source, out)))
 
     # -------------------------------------------------------------- searches
 
@@ -508,7 +517,8 @@ class NickTracker(callbacks.Plugin):
         NickTracker 2.x, a nicktrack.db written by the eggdrop
         nicktracker-sqlite.tcl script, or a <chan>_nicklist.txt file from
         the flat-file eggdrop script (<channel> defaults to the file name).
-        Hosts are stored as they are in the file; current data is kept.
+        Hosts in *.txt files are stored as they would be on a join, and
+        ignored hosts are skipped. Current data is kept.
         """
         if channel is not None and not irc.isChannel(channel):
             irc.errorInvalid(_("channel"), channel)
@@ -565,12 +575,15 @@ class NickTracker(callbacks.Plugin):
                 if "<" not in line:
                     continue
                 nicks, host = line.split("<", 1)
-                host = host.lstrip("~").lower()
-                if not host:
+                # Old versions of the script wrote ident@host, newer *@host
+                user, _at, host = host.rpartition("@")
+                user = user or "*"
+                if not host or self._ignored(irc, channel, user, host):
                     continue
                 for nick in reversed(nicks.split(",")):
                     if nick:
-                        yield (irc.network, chan, host, nick, now)
+                        key = self._host_key(irc, channel, nick, user, host)
+                        yield (irc.network, chan, key, nick, now)
 
     def _rows_from_sqlite(self, irc, path):
         """nicktrack(chan, host, nick[, last_seen]) from the Tcl script."""

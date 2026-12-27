@@ -24,6 +24,19 @@ config channel #chan plugins.NickTracker.targets "#chan-ops SomeOper"
 in one of a channel's targets may also use the search commands for it, so a
 staff channel works as a "backchan" without any capabilities.
 
+Without `targets`, the channel's ops get a notice (`@#chan`) if the bot is
+opped, else the nicks in `alertNicks` get a message:
+
+```
+config channel #chan plugins.NickTracker.alertNicks "SomeOper OtherOper"
+```
+
+Nick changes count like joins. To track joins only:
+
+```
+config channel #chan plugins.NickTracker.trackNickChanges False
+```
+
 ### How users are keyed
 
 By default a user is stored as `*@host`, so a changed ident does not split
@@ -33,7 +46,7 @@ identifies the account):
 
 ```
 config channel #chan plugins.NickTracker.defaultPattern "*@$host"
-config channel #chan plugins.NickTracker.specialPatterns "*!uid*@*:$user@$host *!sid*@*:$user@$host"
+config channel #chan plugins.NickTracker.specialPatterns "*!uid[0-9]*@*:$user@$host *!sid[0-9]*@*:$user@$host"
 ```
 
 A mask is an IRC-style glob (`*`, `?`, `[...]`). Prefix it with `re:` to use
@@ -89,10 +102,12 @@ network. Results list the most recent `searchResults` (default 10) entries.
 - `nicktrack.db` — the SQLite database of the eggdrop `nicktracker-sqlite.tcl`
   script.
 - `<chan>_nicklist.txt` — a file from the flat-file eggdrop script;
-  `<channel>` defaults to the one in the file name.
+  `<channel>` defaults to the one in the file name. Hosts are converted to the
+  form used on joins (old files have `ident@host`), and `ignoreHosts` are
+  skipped.
 
 Existing rows are kept. The import runs in the background and may take a
-minute for millions of rows.
+few minutes for millions of rows.
 
 ### Pruning
 

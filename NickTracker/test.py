@@ -113,6 +113,52 @@ class NickTrackerTestCase(ChannelPluginTestCase):
         self.join("I3", "~uid123@id-1.irccloud.com")
         self.assertAnnounced("I3", "I1")
 
+    def testIrcCloudNeedsANumber(self):
+        self.join("S1", "sidney@h")
+        self.join("S2", "uidiot@h")
+        self.assertAnnounced("S2", "S1")
+
+    def _without_targets(self):
+        self.plugin_conf.targets.get(self.channel).setValue(set())
+        self.plugin_conf.alertNicks.get(self.channel).setValue({"Oper"})
+        self.addCleanup(self.plugin_conf.alertNicks.get(self.channel).setValue, set())
+        self.irc.feedMsg(ircmsgs.join(self.channel, prefix=self.irc.prefix))
+        self.join("Alice", "a@h")
+        self.taken()
+
+    def testNoTargetsNoticesTheOps(self):
+        self._without_targets()
+        self.irc.feedMsg(ircmsgs.op(self.channel, self.irc.nick))
+        self.join("Bob", "b@h")
+        msgs = []
+        m = self.irc.takeMsg()
+        while m is not None:
+            if m.command in ("PRIVMSG", "NOTICE"):
+                msgs.append((m.command,) + m.args)
+            m = self.irc.takeMsg()
+        self.assertEqual(
+            msgs,
+            [("NOTICE", "@" + self.channel,
+              "%s also used: %s" % (RED % "Bob", RED % "Alice"))],
+        )
+
+    def testNoTargetsNoOpMessagesAlertNicks(self):
+        self._without_targets()
+        self.join("Bob", "b@h")
+        self.assertEqual(
+            self.taken(), [("Oper", coloured(self.channel, "Bob", "Alice"))]
+        )
+
+    def testNickChangesOff(self):
+        self.plugin_conf.trackNickChanges.get(self.channel).setValue(False)
+        self.addCleanup(
+            self.plugin_conf.trackNickChanges.get(self.channel).setValue, True)
+        self.join("Alice", "a@h")
+        self.irc.feedMsg(ircmsgs.nick("Alicia", prefix="Alice!a@h"))
+        self.assertEqual(self.taken(), [])
+        self.join("Bob", "b@h")
+        self.assertAnnounced("Bob", "Alice")
+
     def testNickChange(self):
         self.join("Alice", "a@h")
         self.irc.feedMsg(ircmsgs.nick("Alicia", prefix="Alice!a@h"))
@@ -316,9 +362,28 @@ class NickTrackerTestCase(ChannelPluginTestCase):
             "importdata %s" % path, "Imported chan_nicklist.txt: 4 inserted, 0 already present."
         )
         self.assertEqual(
-            self.cb.db.nicks_for_host(self.irc.network, "#chan", "joe@old.host.net"),
+            self.cb.db.nicks_for_host(self.irc.network, "#chan", "*@old.host.net"),
             ["Newest", "Middle", "Oldest"],
         )
+        self.assertEqual(
+            self.cb.db.nicks_for_host(self.irc.network, "#chan", "uid9@id-9.irccloud.com"),
+            ["Solo"],
+        )
+
+    def testImportedTxtIsFoundOnJoin(self):
+        self.plugin_conf.ignoreHosts.get(self.channel).setValue(["*@staff.net"])
+        path = os.path.join(conf.supybot.directories.data(), "old_nicklist.txt")
+        with open(path, "w") as f:
+            f.write("New,Old<~joe@old.host.net\nOther<*@old.host.net\nBoss<x@Staff.net\n")
+        try:
+            self.assertResponse(
+                "importdata %s %s" % (path, self.channel),
+                "Imported old_nicklist.txt: 3 inserted, 0 already present.",
+            )
+        finally:
+            self.plugin_conf.ignoreHosts.get(self.channel).setValue([])
+        self.join("Bob", "b@old.host.net")
+        self.assertAnnounced("Bob", "Other, New, Old")
 
     def testImportTclSqlite(self):
         path = os.path.join(conf.supybot.directories.data(), "tcl.db")
