@@ -55,6 +55,16 @@ class PerformTestCase(PluginTestCase):
         self.assertRegexp('perform delall', 'Removed 2 line')
         self.assertEqual(self._cb().store.lines('test'), [])
 
+    def testServicesLinesAreASingleArgument(self):
+        # `NS IDENTIFY :hunter2` would reach NickServ with the colon.
+        self.assertNotError('perform add NS IDENTIFY me hunter2')
+        self.assertNotError('perform add MODE %nick% +B')
+        self._drain()
+        self.irc.feedMsg(ircmsgs.IrcMsg(':irc.example 376 %s :End of /MOTD' % self.irc.nick))
+        sent = [(m.command, m.args) for m in self._drain()]
+        self.assertIn(('NS', ('IDENTIFY me hunter2',)), sent)
+        self.assertIn(('MODE', (self.irc.nick, '+B')), sent)
+
     def testListIsPrivateAndNumbered(self):
         self.assertNotError('perform add PRIVMSG NickServ :IDENTIFY hunter2')
         self.assertNotError('perform add MODE %nick% +B')

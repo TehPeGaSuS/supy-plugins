@@ -119,13 +119,25 @@ class Store(object):
         return n
 
 
+# Commands that servers pass on to services as they got them.
+SERVICES = {'NS', 'CS', 'MS', 'OS', 'HS', 'BS', 'NICKSERV', 'CHANSERV', 'MEMOSERV',
+            'OPERSERV', 'HOSTSERV', 'BOTSERV', 'IDENTIFY'}
+
+
 def _rawMsg(line):
-    """An IrcMsg for a raw line typed by the owner; None if it won't parse."""
+    """An IrcMsg for a raw line typed by the owner; None if it won't parse.
+
+    Limnoria may rewrite `NS IDENTIFY secret` as `NS IDENTIFY :secret`, and
+    some servers would hand NickServ that colon as part of the password, so
+    what follows a services command goes as a single argument."""
     line = line.strip()
     if not line:
         return None
     try:
-        return ircmsgs.IrcMsg(line)
+        msg = ircmsgs.IrcMsg(line)
+        if msg.command.upper() in SERVICES and len(msg.args) > 1:
+            msg = ircmsgs.IrcMsg(command=msg.command, args=(' '.join(msg.args),))
+        return msg
     except Exception:
         return None
 
