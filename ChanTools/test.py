@@ -455,6 +455,30 @@ class ChanToolsTestCase(ChannelPluginTestCase):
         self.assertIsNone(cb.db['net']['entries'][mask]['expire_at'])
         self.assertNotIn(name, schedule.schedule.events)
 
+    def testPasteIsSentAsTextOrFile(self):
+        import io
+        import urllib.request
+        sent = []
+        def urlopen(req, timeout=None):
+            sent.append(req.data.decode('utf-8'))
+            self.assertEqual(req.get_header('User-agent'), 'Limnoria')
+            return io.BytesIO(b'https://paste.example/x')
+        real, urllib.request.urlopen = urllib.request.urlopen, urlopen
+        group = conf.supybot.plugins.ChanTools
+        try:
+            url = self._cb()._createPastebin(self.channel, 'caf\u00e9')
+            with group.pastebinField.context('file'), group.pastebinExtra.context(''):
+                self._cb()._createPastebin(self.channel, 'caf\u00e9')
+        finally:
+            urllib.request.urlopen = real
+        self.assertEqual(url, 'https://paste.example/x')
+        text, file = sent
+        self.assertIn('name="expiry_days"\r\n\r\n1\r\n--', text)
+        self.assertIn('name="content"\r\n\r\ncaf\u00e9\r\n--', text)
+        self.assertNotIn('filename', text)
+        self.assertIn('name="file"; filename="banlist.txt"', file)
+        self.assertNotIn('expiry_days', file)
+
     def testSeveralBansInOneModeLine(self):
         def mode(*args):
             self.irc.feedMsg(ircmsgs.mode(self.channel, args,

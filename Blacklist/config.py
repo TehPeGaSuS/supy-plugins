@@ -137,12 +137,17 @@ conf.registerGlobalValue(Blacklist, 'netTimerExpiry',
         registry.PositiveInteger(30, """Sets the number of minutes before a "net timer" ban expires if none is given."""))
 
 conf.registerChannelValue(Blacklist, 'pastebinUrl',
-        registry.String('https://filehost.0bin.xyz/', """URL of the paste service to use when the ban list is too large to display inline.
+        registry.String('https://dpaste.com/api/v2/', """URL of the paste service to use when the ban list is too large to display inline.
         Must accept multipart/form-data POST and return a plain URL in the response body.
-        Examples: https://filehost.0bin.xyz/ (default), https://dpaste.com/api/v2/ (field=content, adds .txt to URL)."""))
+        Set pastebinField and pastebinExtra to match."""))
 
 conf.registerChannelValue(Blacklist, 'pastebinField',
-        registry.String('file', """The form field name expected by the paste service.
-        Use 'file' for single_php_filehost and 0x0-style services, 'content' for dpaste.com."""))
+        registry.String('content', """The form field name expected by the paste service:
+        'content' for dpaste.com, 'file' for single_php_filehost and 0x0-style services. If the name has "file" in it
+        the list is sent as a file, otherwise as text."""))
+
+conf.registerChannelValue(Blacklist, 'pastebinExtra',
+        registry.String('expiry_days=1', """Extra form fields for the paste service, as name=value separated by spaces.
+        The default makes dpaste.com delete the list after a day."""))
 
 # vim:set shiftwidth=4 tabstop=4 expandtab textwidth=79:

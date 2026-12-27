@@ -621,23 +621,34 @@ supybot.plugins.ChanTools.maxInlineEntries: 5
 
 ```
 ###
-# URL of the paste service for large ban lists.
-# Must accept multipart/form-data POST and return a plain URL.
+# URL of the paste service that long lists are uploaded to when publicUrl
+# is not set. Empty for none: long lists are then shown in pages.
+# It must accept a multipart/form-data POST and answer with a plain URL.
 #
-# Default value: https://filehost.0bin.xyz/
+# Default value: https://dpaste.com/api/v2/
 ###
-supybot.plugins.ChanTools.pastebinUrl: https://filehost.0bin.xyz/
+supybot.plugins.ChanTools.pastebinUrl: https://dpaste.com/api/v2/
 ```
 
 ```
 ###
-# Form field name expected by the paste service.
-# Use 'file' for single_php_filehost / 0x0-style services.
-# Use 'content' for dpaste.com (also append .txt to the returned URL manually).
+# The form field name expected by the paste service: 'content' for dpaste.com,
+# 'file' for single_php_filehost and 0x0-style services. If the name has "file"
+# in it the list is sent as a file, otherwise as text.
 #
-# Default value: file
+# Default value: content
 ###
-supybot.plugins.ChanTools.pastebinField: file
+supybot.plugins.ChanTools.pastebinField: content
+```
+
+```
+###
+# Extra form fields for the paste service, as name=value separated by spaces.
+# The default makes dpaste.com delete the list after a day.
+#
+# Default value: expiry_days=1
+###
+supybot.plugins.ChanTools.pastebinExtra: expiry_days=1
 ```
 
 Note: the old "phost" masks (types 3, 4, 8, 9) used to get a stray `p` glued

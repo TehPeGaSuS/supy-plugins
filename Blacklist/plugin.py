@@ -848,15 +848,23 @@ class Blacklist(callbacks.Plugin):
             api_url = self.registryValue('pastebinUrl', channel)
             field = self.registryValue('pastebinField', channel)
             boundary = '----SupybotBlacklist'
-            body = (
-                f'--{boundary}\r\n'
-                f'Content-Disposition: form-data; name="{field}"; filename="banlist.txt"\r\n'
-                f'Content-Type: text/plain\r\n\r\n'
-                + content +
-                f'\r\n--{boundary}--\r\n'
-            ).encode('utf-8')
+            parts = [(f'name="{name}"', value) for name, _, value in
+                     (opt.partition('=') for opt in
+                      self.registryValue('pastebinExtra', channel).split())]
+            if 'file' in field.lower():
+                parts.append((f'name="{field}"; filename="banlist.txt"\r\n'
+                              'Content-Type: text/plain; charset=utf-8', content))
+            else:
+                # dpaste.com and the like ignore text sent as a file.
+                parts.append((f'name="{field}"', content))
+            body = (''.join(
+                f'--{boundary}\r\nContent-Disposition: form-data; {head}\r\n\r\n'
+                f'{value}\r\n' for head, value in parts)
+                + f'--{boundary}--\r\n').encode('utf-8')
             req = urllib.request.Request(api_url, data=body, method='POST')
             req.add_header('Content-Type', f'multipart/form-data; boundary={boundary}')
+            # Cloudflare refuses Python's default one (error 1010).
+            req.add_header('User-Agent', 'Limnoria')
             with urllib.request.urlopen(req, timeout=10) as response:
                 return response.read().decode('utf-8').strip()
         except Exception as e:
