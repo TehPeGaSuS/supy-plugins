@@ -105,9 +105,10 @@ blacklist clear <channel> confirm
 blacklist kick [<channel>] <nick> [<reason>]
 blacklist bantype
 ```
-`list` shows each entry's stable numeric ID (used by `delete`/`reason`/
-`extend` — the ID never shifts when other entries are added or removed, so
-scripts and muscle memory both stay valid). `search` matches the mask, adder
+`list` shows each entry's number, which `delete`, `reason` and `extend` take in
+place of the mask (`delete 3`). An entry keeps its number for as long as it
+exists; once it is deleted or expires, the next new ban takes the lowest free
+number, so check `list` before deleting by number. `search` matches the mask, adder
 or reason against `<pattern>`. `extend` sets/refreshes an entry's expiry to
 `<minutes>` from now (removes it fully, IRC + list, when it fires).
 

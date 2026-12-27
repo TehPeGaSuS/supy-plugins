@@ -413,6 +413,45 @@ class BlacklistTestCase(ChannelPluginTestCase):
         self.assertRaises(registry.InvalidRegistryValue,
                           conf.supybot.plugins.Blacklist.manualBans.set, 'sometimes')
 
+    def testDeletedNumbersAreReused(self):
+        for n in 'abc':
+            self.assertNotError('blacklist add *!*@%s.host' % n)
+            self._drain()
+        self.assertNotError('blacklist delete 2')
+        self._drain()
+        for n in 'de':
+            self.assertNotError('blacklist add *!*@%s.host' % n)
+            self._drain()
+        entries = self._cb().db['channels'][self.channel.lower()]['entries']
+        self.assertEqual({m[4]: e['id'] for m, e in entries.items()},
+                         {'a': 1, 'c': 3, 'd': 2, 'e': 4})
+        self.assertNotError('blacklist delete 2')
+        self._drain()
+        self.assertEqual({m[4] for m in entries}, {'a', 'c', 'e'})
+
+    def testReaddingAMaskReplacesItsTimer(self):
+        cb, mask = self._cb(), '*!*@again.host'
+        self.assertNotError('blacklist timer %s 5' % mask)
+        self._drain()
+        self.assertNotError('blacklist add %s' % mask)
+        self._drain()
+        entry = cb.db['channels'][self.channel.lower()]['entries'][mask]
+        name = cb._event_name('channel', self.channel, entry['id'])
+        when = [e[0] for e in schedule.schedule.schedule if e[1] == name]
+        self.assertEqual(when, [entry['expire_at']])
+        self.assertEqual(entry['expire_mode'], 'irc_only')
+
+    def testNetAddAfterNetTimerIsPermanent(self):
+        cb, mask = self._cb(), '*!*@again.host'
+        self.assertNotError('blacklist net timer %s 5' % mask)
+        self._drain()
+        name = cb._event_name('net', None, cb.db['net']['entries'][mask]['id'])
+        self.assertIn(name, schedule.schedule.events)
+        self.assertNotError('blacklist net add %s' % mask)
+        self._drain()
+        self.assertIsNone(cb.db['net']['entries'][mask]['expire_at'])
+        self.assertNotIn(name, schedule.schedule.events)
+
     def testSeveralBansInOneModeLine(self):
         def mode(*args):
             self.irc.feedMsg(ircmsgs.mode(self.channel, args,

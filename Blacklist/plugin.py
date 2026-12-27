@@ -70,16 +70,15 @@ class Blacklist(callbacks.Plugin):
                 self.db = {}
             self._migrate_legacy()
             self.db.setdefault('channels', {})
-            self.db.setdefault('net', {'next_id': 1, 'entries': {}, 'exempt': []})
+            self.db.setdefault('net', {'entries': {}, 'exempt': []})
             self.db['net'].setdefault('entries', {})
             self.db['net'].setdefault('exempt', [])
-            self.db['net'].setdefault('next_id', 1)
             for bucket in self.db['channels'].values():
                 bucket.setdefault('exempt', [])
             self._dbWrite()
         except Exception as e:
             logger.error(f"Error loading DB: {e}")
-            self.db = {'channels': {}, 'net': {'next_id': 1, 'entries': {}, 'exempt': []}}
+            self.db = {'channels': {}, 'net': {'entries': {}, 'exempt': []}}
 
     def _migrate_legacy(self):
         """Converts the old {channel: {mask: [adder, created_at, reason,
@@ -109,8 +108,8 @@ class Blacklist(callbacks.Plugin):
                     'expire_at': expire_at, 'expire_mode': expire_mode,
                 }
                 next_id += 1
-            migrated[chan] = {'next_id': next_id, 'entries': entries, 'exempt': []}
-        self.db = {'channels': migrated, 'net': {'next_id': 1, 'entries': {}, 'exempt': []}}
+            migrated[chan] = {'entries': entries, 'exempt': []}
+        self.db = {'channels': migrated, 'net': {'entries': {}, 'exempt': []}}
         logger.info("Blacklist: migrated legacy database to the new schema.")
 
     def _dbWrite(self):
@@ -132,7 +131,7 @@ class Blacklist(callbacks.Plugin):
         c_lower = channel.lower()
         with self._db_lock:
             bucket = self.db['channels'].setdefault(
-                c_lower, {'next_id': 1, 'entries': {}, 'exempt': []})
+                c_lower, {'entries': {}, 'exempt': []})
         return bucket
 
     def _resolve(self, bucket, token):
@@ -160,16 +159,25 @@ class Blacklist(callbacks.Plugin):
                 out.append(f"[{e['id']}] {m}: {e['reason'] or '(no reason)'}")
         return out
 
+    def _freeId(self, bucket):
+        """The lowest number no entry is using, so a deleted ban's number is
+        given out again."""
+        used = {e['id'] for e in bucket['entries'].values()}
+        n = 1
+        while n in used:
+            n += 1
+        return n
+
     def _internal_add(self, channel, mask, adder, reason, is_bot_cmd=False,
                        expire_at=None, expire_mode=None):
         c_lower = channel.lower()
         with self._db_lock:
             bucket = self.db['channels'].setdefault(
-                c_lower, {'next_id': 1, 'entries': {}, 'exempt': []})
+                c_lower, {'entries': {}, 'exempt': []})
             existing = bucket['entries'].get(mask)
-            entry_id = existing['id'] if existing else bucket['next_id']
-            if not existing:
-                bucket['next_id'] += 1
+            entry_id = existing['id'] if existing else self._freeId(bucket)
+            if existing:  # its old timer goes with it
+                self._unschedule('channel', channel, entry_id)
             bucket['entries'][mask] = {
                 'id': entry_id, 'adder': adder, 'created_at': time.time(),
                 'reason': reason, 'is_bot_cmd': is_bot_cmd,
@@ -193,9 +201,9 @@ class Blacklist(callbacks.Plugin):
         with self._db_lock:
             bucket = self.db['net']
             existing = bucket['entries'].get(mask)
-            entry_id = existing['id'] if existing else bucket['next_id']
-            if not existing:
-                bucket['next_id'] += 1
+            entry_id = existing['id'] if existing else self._freeId(bucket)
+            if existing:  # its old timer goes with it
+                self._unschedule('net', None, entry_id)
             bucket['entries'][mask] = {
                 'id': entry_id, 'adder': adder, 'created_at': time.time(),
                 'reason': reason, 'is_bot_cmd': True,
@@ -704,13 +712,11 @@ class Blacklist(callbacks.Plugin):
     def _schedule_expiry(self, network, scope, channel, entry_id, expire_at, mode):
         if not expire_at or not mode:
             return
-        name = self._event_name(scope, channel, entry_id)
-        try:
-            schedule.addEvent(self._fire_expiry, expire_at, name=name,
-                               args=(network, scope, channel, entry_id, mode))
-        except AssertionError:
-            # Already scheduled (e.g. plugin reload); leave the existing timer.
-            pass
+        # Re-adding a mask keeps its number: replace the old timer.
+        self._unschedule(scope, channel, entry_id)
+        schedule.addEvent(self._fire_expiry, expire_at,
+                          name=self._event_name(scope, channel, entry_id),
+                          args=(network, scope, channel, entry_id, mode))
 
     def _unschedule(self, scope, channel, entry_id):
         name = self._event_name(scope, channel, entry_id)
