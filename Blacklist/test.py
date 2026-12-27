@@ -476,6 +476,71 @@ class BlacklistTestCase(ChannelPluginTestCase):
         self.assertIn('name="file"; filename="banlist.txt"', file)
         self.assertNotIn('expiry_days', file)
 
+    def _portuguese(self):
+        return conf.supybot.plugins.Blacklist.language.get(self.channel).context('pt')
+
+    def testEveryMessageIsTranslated(self):
+        import ast
+        import string
+        from . import messages, plugin
+        with open(plugin.__file__, encoding='utf-8') as f:
+            tree = ast.parse(f.read())
+        used = set(messages.DEFAULT_REASONS)
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+                continue
+            name = node.func.attr
+            if name in ('_t', '_success'):
+                arg = node.args[name == '_success']
+                # For an `x if y else z`, both messages but not the condition.
+                for n in ([arg.body, arg.orelse] if isinstance(arg, ast.IfExp) else [arg]):
+                    if isinstance(n, ast.Constant):
+                        used.add(n.value)
+            elif name in ('reply', 'error', '_tell') and node.args \
+                    and getattr(node.func.value, 'id', '') != 'logger':
+                # Nothing may go to IRC without passing through _t.
+                arg = node.args[2 if name == '_tell' else 0]
+                self.assertNotIsInstance(arg, (ast.Constant, ast.JoinedStr),
+                                         'line %d' % node.lineno)
+        fields = lambda s: {f for _, f, _, _ in string.Formatter().parse(s) if f}
+        for lang, table in messages.LANGUAGES.items():
+            if lang == 'en':
+                continue
+            self.assertEqual(used ^ set(table), set())
+            for text, said in table.items():
+                self.assertEqual(fields(text), fields(said), text)
+                self.assertEqual(text[0] == ' ', said[0] == ' ', text)
+                self.assertEqual(text[-1] == ' ', said[-1] == ' ', text)
+
+    def testPortugueseReplies(self):
+        with self._portuguese():
+            msgs = self._takeAll(self.getMsg('blacklist add foo'))
+            self.assertEqual([m.args[2] for m in msgs if m.command == 'KICK'],
+                             ['Foste banido do canal.'])
+            self.assertTrue([m for m in msgs if m.args[-1].endswith('Ban adicionado.')], msgs)
+            self.assertRegexp('blacklist list',
+                              r'^\[1\] \*!\*@foo\.host \(há \d+s por test, alcançou 1 pessoa, há \d+s\) '
+                              r'\[O ban do canal é removido daqui a \d+m\]: Foste banido do canal\.$')
+            self.assertRegexp('blacklist delete 9', '9 não existe na lista de bans')
+            self.assertRegexp('blacklist add user@host', 'não é um nick nem uma mask completa')
+            msgs = self._takeAll(self.getMsg('blacklist delete 1'))
+            self.assertTrue(msgs[-1].args[-1].endswith('Ban removido.'), msgs)
+            self.assertRegexp('blacklist list', 'A lista de bans está vazia')
+        self.assertRegexp('blacklist list', 'List is empty')
+
+    def testKickReasonFollowsTheChannelLanguage(self):
+        cb = self._cb()
+        default = 'User has been banned from the channel.'
+        cb._internal_add(self.channel, '*!*@bad.host', 'op', default, is_bot_cmd=True)
+        cb._internal_add(self.channel, '*!*@own.host', 'op', 'My reason', is_bot_cmd=True)
+        def reason(host):
+            self.irc.feedMsg(ircmsgs.join(self.channel, prefix='x!y@' + host))
+            return [m.args[2] for m in self._takeAll() if m.command == 'KICK']
+        self.assertEqual(reason('bad.host'), [default])
+        with self._portuguese():
+            self.assertEqual(reason('bad.host'), ['Foste banido do canal.'])
+            self.assertEqual(reason('own.host'), ['My reason'])
+
     def testSeveralBansInOneModeLine(self):
         def mode(*args):
             self.irc.feedMsg(ircmsgs.mode(self.channel, args,

@@ -50,6 +50,9 @@ def configure(advanced):
 class ManualBanMode(registry.OnlySomeStrings):
     validStrings = ('forget', 'remember', 'keep')
 
+class Language(registry.OnlySomeStrings):
+    validStrings = tuple(plugin.messages.LANGUAGES)
+
 class BanmaskNumber(registry.Integer):
     def setValue(self, num):
         if num > max(plugin.Blacklist.banmasks):
@@ -57,6 +60,10 @@ class BanmaskNumber(registry.Integer):
         super().setValue(num)
 
 Blacklist = conf.registerPlugin('Blacklist')
+
+conf.registerChannelValue(Blacklist, 'language',
+        Language('en', """Sets the language of the plugin's replies and default kick reasons: 'en' or 'pt'. Limnoria's own
+        messages aren't affected."""))
 
 conf.registerChannelValue(Blacklist, 'maxInlineEntries',
         registry.PositiveInteger(5, """Maximum number of ban entries to display inline before using pastebin."""))
