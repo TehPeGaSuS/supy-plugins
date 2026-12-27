@@ -60,7 +60,7 @@ config channel #chan plugins.NickTracker.specialPatterns "re:^[^!]+![us]id[0-9]+
 Masks are matched case-insensitively. A regex that does not compile is
 logged and skipped.
 
-`ignoreHosts` is a list of `user@host` globs that are never recorded nor
+`ignoreHosts` is a space separated list of `user@host` globs that are never recorded nor
 announced, e.g. network staff:
 
 ```

@@ -48,7 +48,8 @@ conf.registerChannelValue(
         set(),
         _(
             """
-            Channels and/or nicks to announce joins to. People talking in one
+            Space separated channels and/or nicks to announce joins to, e.g.
+            #chan-ops SomeOper. People talking in one
             of these channels may also use the search commands for this
             channel. If empty, the channel's ops get a notice or, when the
             bot has no op, the alertNicks a message.
@@ -65,8 +66,8 @@ conf.registerChannelValue(
         set(),
         _(
             """
-            Nicks to message when the channel has no targets and the bot has
-            no op there.
+            Space separated nicks to message when the channel has no targets
+            and the bot has no op there.
             """
         ),
     ),
@@ -104,7 +105,7 @@ conf.registerChannelValue(
         ["*!uid[0-9]*@*:$user@$host", "*!sid[0-9]*@*:$user@$host"],
         _(
             """
-            List of mask:pattern pairs. When nick!user@host matches the
+            Space separated list of mask:pattern pairs. When nick!user@host matches the
             mask, that pattern is used instead of defaultPattern. The mask is
             an IRC-style glob, or a regex when prefixed with 're:' (handy for
             cloaked hosts, e.g. re:^[^!]+![us]id[0-9]+@:$user@$host). The
@@ -122,8 +123,9 @@ conf.registerChannelValue(
         [],
         _(
             """
-            user@host globs that are never recorded or announced, e.g.
-            network staff: *@support.network.tld
+            Space separated user@host globs that are never recorded or
+            announced, e.g. network staff: *@support.network.tld
+            *@*.staff.network.tld
             """
         ),
     ),
