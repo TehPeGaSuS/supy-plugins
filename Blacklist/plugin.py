@@ -368,15 +368,17 @@ class Blacklist(callbacks.Plugin):
         if not total:
             irc.error(self._t("No exempt masks under {name}.", name=label)) if label else self._tell(irc, channel, empty)
             return
-        if total > (self.registryValue('maxInlineEntries', channel) or 5):
+        if total > self.registryValue('maxInlineEntries', channel):
             text = self._t("{title} ({n} masks):", title=title, n=total) + "\n" + "=" * 45 + "\n"
             for name, ms in groups:
                 text += (f"{name}:\n" if name else self._t("(no name):") + "\n")
                 text += "".join(f"  {m}\n" for m in ms)
             url = self._createPastebin(channel, text)
-            self._tell(irc, channel, self._t("Exempt list too large ({n} masks). View here: {url}", n=total, url=url))
+            self._tell(irc, channel, self._t(
+                "{channel}'s exempt list has {n} masks. View here: {url}" if channel else
+                "The network exempt list has {n} masks. View here: {url}", channel=channel, n=total, url=url))
         else:
-            self._tell(irc, channel, " | ".join(
+            self._tell(irc, channel, (f"{channel}: " if channel else "") + " | ".join(
                 (f"{n}: " if n else "") + ", ".join(ms) for n, ms in groups))
 
     # -----------------------------------------------------------------
@@ -750,7 +752,9 @@ class Blacklist(callbacks.Plugin):
                         and not self._looksLikeExtban(m)),
                        key=lambda t: t[0])
         if not stale:
-            self._tell(irc, channel, self._t("Every entry has caught someone in the last {days} days.", days=days))
+            self._tell(irc, channel, self._t(
+                "Every entry in {channel} has caught someone in the last {days} days." if channel else
+                "Every network entry has caught someone in the last {days} days.", channel=channel, days=days))
             return
         lines = []
         for _, m, e in stale:
@@ -758,13 +762,16 @@ class Blacklist(callbacks.Plugin):
                 if e.get('last_hit') else self._t("never hit")
             lines.append(self._t("[{id}] {mask} ({seen}, added {ago} ago)", id=e['id'], mask=m,
                                  seen=seen, ago=self._ago(now - e['created_at'])))
-        if len(lines) > (self.registryValue('maxInlineEntries', channel) or 5):
+        if len(lines) > self.registryValue('maxInlineEntries', channel):
             text = self._t("{title} ({n} entries):", title=title, n=len(lines)) + "\n" + "=" * 45 + "\n"
             text += "".join(line + "\n" for line in lines)
             url = self._createPastebin(channel, text)
-            self._tell(irc, channel, self._t("{n} stale entries. View here: {url}", n=len(lines), url=url))
+            self._tell(irc, channel, self._t(
+                "{channel} has {n} stale entries. View here: {url}" if channel else
+                "The network blacklist has {n} stale entries. View here: {url}",
+                channel=channel, n=len(lines), url=url))
         else:
-            self._tell(irc, channel, " | ".join(lines))
+            self._tell(irc, channel, (f"{channel}: " if channel else "") + " | ".join(lines))
 
     # -----------------------------------------------------------------
     # Expiry scheduling
@@ -1198,7 +1205,7 @@ class Blacklist(callbacks.Plugin):
         bucket = self._get_channel_bucket(channel)
         mask = self._resolve(bucket, target)
         if not mask:
-            irc.error(self._t("Ban not found for: {target}", target=target))
+            irc.error(self._t("{target} isn't in {channel}'s ban list.", target=target, channel=channel))
             return
 
         entry_id = bucket['entries'][mask]['id']
@@ -1259,7 +1266,7 @@ class Blacklist(callbacks.Plugin):
         bucket = self._get_channel_bucket(channel)
         mask = self._resolve(bucket, target)
         if not mask:
-            irc.error(self._t("Ban not found for: {target}", target=target))
+            irc.error(self._t("{target} isn't in {channel}'s ban list.", target=target, channel=channel))
             return
         with self._db_lock:
             bucket['entries'][mask]['reason'] = newreason
@@ -1275,7 +1282,7 @@ class Blacklist(callbacks.Plugin):
         bucket = self._get_channel_bucket(channel)
         mask = self._resolve(bucket, target)
         if not mask:
-            irc.error(self._t("Ban not found for: {target}", target=target))
+            irc.error(self._t("{target} isn't in {channel}'s ban list.", target=target, channel=channel))
             return
 
         with self._db_lock:
@@ -1298,7 +1305,8 @@ class Blacklist(callbacks.Plugin):
         """
         bucket = self._get_channel_bucket(channel)
         results = self._search_bucket(bucket, pattern)
-        self._tell(irc, channel, " | ".join(results) if results else self._t("No matching entries found."))
+        self._tell(irc, channel, f"{channel}: " + " | ".join(results) if results else
+                   self._t("No matching entries found in {channel}.", channel=channel))
     search = wrap(search, [('checkChannelCapability', 'op'), 'channel', 'text'])
 
     def clear(self, irc, msg, args, channel, confirm):
@@ -1313,7 +1321,7 @@ class Blacklist(callbacks.Plugin):
         bucket = self._get_channel_bucket(channel)
         with self._db_lock:
             if not bucket or not bucket['entries']:
-                irc.reply(self._t("List is already empty."))
+                irc.reply(self._t("{channel}'s ban list is already empty.", channel=channel))
                 return
             masks = list(bucket['entries'].items())
             bucket['entries'] = {}
@@ -1369,11 +1377,11 @@ class Blacklist(callbacks.Plugin):
         # Tracked extbans aren't the bot's own bans; `search extban` has them.
         items = [(m, e) for m, e in items if not self._looksLikeExtban(m)]
         if not items:
-            self._tell(irc, channel, self._t("List is empty."))
+            self._tell(irc, channel, self._t("{channel}'s ban list is empty.", channel=channel))
             return
 
         ban_count = len(items)
-        max_inline = self.registryValue('maxInlineEntries', channel) or 5
+        max_inline = self.registryValue('maxInlineEntries', channel)
         output_list = []
         full_text = self._t("Numbered Ban List for {channel} ({n} entries):",
                             channel=channel, n=ban_count) + "\n" + "="*45 + "\n"
@@ -1412,9 +1420,10 @@ class Blacklist(callbacks.Plugin):
 
         if ban_count > max_inline:
             url = self._createPastebin(channel, full_text)
-            self._tell(irc, channel, self._t("Ban list too large ({n} entries). View here: {url}", n=ban_count, url=url))
+            self._tell(irc, channel, self._t("{channel}'s ban list has {n} entries. View here: {url}",
+                                         channel=channel, n=ban_count, url=url))
         else:
-            self._tell(irc, channel, " | ".join(output_list))
+            self._tell(irc, channel, f"{channel}: " + " | ".join(output_list))
 
     list = wrap(list, [('checkChannelCapability', 'op'), 'channel'])
 
@@ -1461,7 +1470,7 @@ class Blacklist(callbacks.Plugin):
             p = self.plugin
             bucket = p._get_channel_bucket(channel)
             err = p._exemptRemove(bucket, first, second) if bucket \
-                else p._t("This channel has no exempt list.")
+                else p._t("{channel} has no exempt masks.", channel=channel)
             irc.error(err) if err else p._success(irc, "Exemption removed.")
         remove = wrap(remove, [('checkChannelCapability', 'op'), 'channel',
                                'somethingWithoutSpaces', optional('somethingWithoutSpaces')])
@@ -1473,7 +1482,7 @@ class Blacklist(callbacks.Plugin):
             p = self.plugin
             p._replyExemptList(irc, p._get_channel_bucket(channel) or {}, channel,
                                p._t("Exempt masks for {channel}", channel=channel), label,
-                               p._t("No exempt masks for this channel."))
+                               p._t("{channel} has no exempt masks.", channel=channel))
         list = wrap(list, [('checkChannelCapability', 'op'), 'channel',
                            optional('somethingWithoutSpaces')])
 
@@ -1604,10 +1613,10 @@ class Blacklist(callbacks.Plugin):
                 out.append(entry)
                 full_text += entry + "\n"
 
-            max_inline = p.registryValue('maxInlineEntries', None) or 5
+            max_inline = p.registryValue('maxInlineEntries', None)
             if len(items) > max_inline:
                 url = p._createPastebin(None, full_text)
-                p._tell(irc, None, p._t("Network ban list too large ({n} entries). View here: {url}", n=len(items), url=url))
+                p._tell(irc, None, p._t("The network ban list has {n} entries. View here: {url}", n=len(items), url=url))
             else:
                 p._tell(irc, None, " | ".join(out))
         list = wrap(list, ['admin'])
@@ -1616,7 +1625,7 @@ class Blacklist(callbacks.Plugin):
             """<pattern>"""
             p = self.plugin
             results = p._search_bucket(p.db['net'], pattern)
-            p._tell(irc, None, " | ".join(results) if results else p._t("No matching entries found."))
+            p._tell(irc, None, " | ".join(results) if results else p._t("No matching entries found in the network blacklist."))
         search = wrap(search, ['admin', 'text'])
 
         def clear(self, irc, msg, args, confirm):

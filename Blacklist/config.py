@@ -66,7 +66,8 @@ conf.registerChannelValue(Blacklist, 'language',
         messages aren't affected."""))
 
 conf.registerChannelValue(Blacklist, 'maxInlineEntries',
-        registry.PositiveInteger(5, """Maximum number of ban entries to display inline before using pastebin."""))
+        registry.NonNegativeInteger(5, """Maximum number of entries to show directly on IRC; a longer list is uploaded to
+        pastebinUrl. 0 means always upload."""))
 
 conf.registerChannelValue(Blacklist, 'enabled',
         registry.Boolean(False, """Sets whether to enable the blacklist database in a channel."""))
@@ -144,7 +145,7 @@ conf.registerGlobalValue(Blacklist, 'netTimerExpiry',
         registry.PositiveInteger(30, """Sets the number of minutes before a "net timer" ban expires if none is given."""))
 
 conf.registerChannelValue(Blacklist, 'pastebinUrl',
-        registry.String('https://dpaste.com/api/v2/', """URL of the paste service to use when the ban list is too large to display inline.
+        registry.String('https://dpaste.com/api/v2/', """URL of the paste service to use when a list is longer than maxInlineEntries.
         Must accept multipart/form-data POST and return a plain URL in the response body.
         Set pastebinField and pastebinExtra to match."""))
 

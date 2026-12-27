@@ -146,7 +146,8 @@ before names existed keep working, with their masks shown unnamed.
 
 Like the ban list, a list longer than `maxInlineEntries` masks is uploaded to
 the configured paste service (`pastebinUrl`/`pastebinField`) and answered with
-the link; a single name's masks usually fit inline.
+the link; a single name's masks usually fit inline. With `maxInlineEntries` at 0,
+every list is uploaded, however short.
 
 Hostmasks on this list can never be added to the channel's blacklist, whether
 via `add`/`timer` or auto-detected manual bans. Checked against the *real*

@@ -130,7 +130,7 @@ class BlacklistTestCase(ChannelPluginTestCase):
         self._drain()
         self.assertRegexp('blacklist search needle', 'needle-reason')
         self.assertResponse('blacklist search doesnotexist',
-                             'No matching entries found.')
+                             'No matching entries found in #test.')
 
     def testClearRequiresConfirm(self):
         self.assertNotError('blacklist add foo x')
@@ -138,7 +138,7 @@ class BlacklistTestCase(ChannelPluginTestCase):
         self.assertError('blacklist clear %s' % self.channel)
         self.assertNotError('blacklist clear %s confirm' % self.channel)
         self._drain()
-        self.assertResponse('blacklist list', 'List is empty.')
+        self.assertResponse('blacklist list', "#test's ban list is empty.")
 
     def testChannelExempt(self):
         self.assertNotError('blacklist exempt add foo!*@*')
@@ -166,10 +166,10 @@ class BlacklistTestCase(ChannelPluginTestCase):
             self._exempt(*args)
         self.assertResponse(
             'blacklist exempt list',
-            'Mimi: *!*@a.host, *!*@b.host | Bob: bob!*@* | *!*@loose.host')
+            '#test: Mimi: *!*@a.host, *!*@b.host | Bob: bob!*@* | *!*@loose.host')
         # Names are case-insensitive and shown as first filed.
         self.assertResponse('blacklist exempt list mimi',
-                            'Mimi: *!*@a.host, *!*@b.host')
+                            '#test: Mimi: *!*@a.host, *!*@b.host')
         self.assertError('blacklist exempt list nobody')
 
     def testExemptAddAppendsAndRelabels(self):
@@ -178,7 +178,7 @@ class BlacklistTestCase(ChannelPluginTestCase):
         self._exempt('add', '*!*@c.host')             # bare mask still works
         self._exempt('add', 'Mimi', '*!*@c.host')     # ...and can be filed later
         self.assertResponse('blacklist exempt list',
-                            'Mimi: *!*@a.host, *!*@b.host, *!*@c.host')
+                            '#test: Mimi: *!*@a.host, *!*@b.host, *!*@c.host')
 
     def testExemptRemoveByMaskNameOrBoth(self):
         for args in (('Mimi', '*!*@a.host'), ('Mimi', '*!*@b.host'),
@@ -186,11 +186,11 @@ class BlacklistTestCase(ChannelPluginTestCase):
             self._exempt('add', *args)
         self._exempt('remove', 'Mimi', '*!*@a.host')     # one mask of a name
         self.assertResponse('blacklist exempt list mimi',
-                            'Mimi: *!*@b.host, *!*@c.host')
+                            '#test: Mimi: *!*@b.host, *!*@c.host')
         self._exempt('remove', '*!*@b.host')              # a bare mask
-        self.assertResponse('blacklist exempt list mimi', 'Mimi: *!*@c.host')
+        self.assertResponse('blacklist exempt list mimi', '#test: Mimi: *!*@c.host')
         self._exempt('remove', 'MIMI')                    # everything under a name
-        self.assertResponse('blacklist exempt list', 'Bob: bob!*@*')
+        self.assertResponse('blacklist exempt list', '#test: Bob: bob!*@*')
         self.assertError('blacklist exempt remove Mimi')
         self.assertError('blacklist exempt remove Bob *!*@nope')
 
@@ -216,16 +216,55 @@ class BlacklistTestCase(ChannelPluginTestCase):
             del cb._createPastebin
         return uploads
 
+    def testListRepliesNameTheChannel(self):
+        # They come as notices, so nothing else says which channel it is.
+        cb = self._cb()
+        for lang in ('en', 'pt'):
+            with conf.supybot.plugins.Blacklist.language.get(self.channel).context(lang):
+                for command in ('list', 'search x', 'stale', 'exempt list'):
+                    self.assertRegexp('blacklist ' + command, self.channel)
+                self.assertRegexp('blacklist delete 99', self.channel)
+                self.assertNotRegexp('blacklist net list', self.channel)
+                self.assertNotRegexp('blacklist net stale', self.channel)
+        cb._internal_add(self.channel, '*!*@one.host', 'op', 'spam', is_bot_cmd=True)
+        self.assertNotError('blacklist exempt add *!*@good.host')
+        for command in ('list', 'search one', 'exempt list'):
+            self.assertRegexp('blacklist ' + command, '^#test: ')
+
+    def testZeroInlineEntriesAlwaysUploads(self):
+        cb = self._cb()
+        uploads = []
+        cb._createPastebin = lambda channel, content: (
+            uploads.append(content), 'https://paste.example/x')[1]
+        value = conf.supybot.plugins.Blacklist.maxInlineEntries
+        value.setValue(0)
+        try:
+            # Nothing to upload when the list is empty.
+            self.assertRegexp('blacklist list', "#test's ban list is empty")
+            self.assertEqual(uploads, [])
+            cb._internal_add(self.channel, '*!*@one.host', 'op', 'spam', is_bot_cmd=True)
+            entry = cb._get_channel_bucket(self.channel)['entries']['*!*@one.host']
+            entry['created_at'] -= 40 * 86400
+            cb._net_add('*!*@net.host', 'op', 'spam')
+            self.assertNotError('blacklist exempt add *!*@good.host')
+            for command in ('list', 'net list', 'exempt list', 'stale 30'):
+                uploads.clear()
+                self.assertRegexp('blacklist ' + command, 'https://paste.example/x')
+                self.assertEqual(len(uploads), 1, command)
+        finally:
+            value.setValue(5)
+            del cb._createPastebin
+
     def testLongExemptListGoesToThePasteService(self):
         for args in (('Mimi', '*!*@a.host'), ('Mimi', '*!*@b.host'),
                      ('Bob', 'bob!*@*'), ('*!*@loose.host',)):
             self._exempt('add', *args)
         def run():
             self.assertRegexp('blacklist exempt list',
-                              r'too large \(4 masks\).*https://paste\.example/abc')
+                              r'exempt list has 4 masks\..*https://paste\.example/abc')
             # a single name's masks fit inline again
             self.assertResponse('blacklist exempt list mimi',
-                                'Mimi: *!*@a.host, *!*@b.host')
+                                '#test: Mimi: *!*@a.host, *!*@b.host')
         uploads = self._withFakePaste(run)
         self.assertEqual(len(uploads), 1)
         channel, text = uploads[0]
@@ -237,7 +276,7 @@ class BlacklistTestCase(ChannelPluginTestCase):
         self._exempt('add', 'Mimi', '*!*@a.host')
         self._exempt('add', 'Bob', 'bob!*@*')
         uploads = self._withFakePaste(lambda: self.assertResponse(
-            'blacklist exempt list', 'Mimi: *!*@a.host | Bob: bob!*@*'))
+            'blacklist exempt list', '#test: Mimi: *!*@a.host | Bob: bob!*@*'))
         self.assertEqual(uploads, [])
 
     def testLongNetExemptListGoesToThePasteService(self):
@@ -245,7 +284,7 @@ class BlacklistTestCase(ChannelPluginTestCase):
             self.assertNotError('blacklist net exemptadd %s' % args)
             self._drain()
         uploads = self._withFakePaste(lambda: self.assertRegexp(
-            'blacklist net exemptlist', r'too large \(3 masks\).*paste\.example'))
+            'blacklist net exemptlist', r'exempt list has 3 masks\..*paste\.example'))
         self.assertEqual(len(uploads), 1)
         self.assertEqual(uploads[0][0], None)
         self.assertTrue('Network exempt masks (3 masks)' in uploads[0][1])
@@ -258,11 +297,11 @@ class BlacklistTestCase(ChannelPluginTestCase):
         bucket = self._cb()._ensure_channel_bucket(self.channel)
         bucket['exempt'] = ['old!*@*']
         bucket.pop('exempt_names', None)
-        self.assertResponse('blacklist exempt list', 'old!*@*')
+        self.assertResponse('blacklist exempt list', '#test: old!*@*')
         self._exempt('add', 'Mimi', '*!*@a.host')
-        self.assertResponse('blacklist exempt list', 'Mimi: *!*@a.host | old!*@*')
+        self.assertResponse('blacklist exempt list', '#test: Mimi: *!*@a.host | old!*@*')
         self._exempt('remove', 'old!*@*')
-        self.assertResponse('blacklist exempt list', 'Mimi: *!*@a.host')
+        self.assertResponse('blacklist exempt list', '#test: Mimi: *!*@a.host')
 
     def testNetExemptLabels(self):
         for args in ('Mimi *!*@a.host', 'Mimi *!*@b.host', 'Bob bob!*@*'):
@@ -561,14 +600,14 @@ class BlacklistTestCase(ChannelPluginTestCase):
                              ['Foste banido do canal.'])
             self.assertTrue([m for m in msgs if m.args[-1].endswith('Ban adicionado.')], msgs)
             self.assertRegexp('blacklist list',
-                              r'^\[1\] \*!\*@foo\.host \(há \d+s por test, alcançou 1 pessoa, há \d+s\) '
+                              r'^#test: \[1\] \*!\*@foo\.host \(há \d+s por test, alcançou 1 pessoa, há \d+s\) '
                               r'\[O ban do canal é removido daqui a \d+m\]: Foste banido do canal\.$')
-            self.assertRegexp('blacklist delete 9', '9 não existe na lista de bans')
+            self.assertRegexp('blacklist delete 9', '9 não existe na lista de bans de #test')
             self.assertRegexp('blacklist add user@host', 'não é um nick nem uma mask completa')
             msgs = self._takeAll(self.getMsg('blacklist delete 1'))
             self.assertTrue(msgs[-1].args[-1].endswith('Ban removido.'), msgs)
-            self.assertRegexp('blacklist list', 'A lista de bans está vazia')
-        self.assertRegexp('blacklist list', 'List is empty')
+            self.assertRegexp('blacklist list', 'A lista de bans de #test está vazia')
+        self.assertRegexp('blacklist list', "#test's ban list is empty")
 
     def testKickReasonFollowsTheChannelLanguage(self):
         cb = self._cb()
@@ -1454,7 +1493,7 @@ class BlacklistTestCase(ChannelPluginTestCase):
         entries['*!*@h2.example']['hits'] = 1
         entries['*!*@h2.example']['last_hit'] = now - 86400
         self.assertResponse('blacklist stale',
-            '[2] *!*@h1.example (never hit, added 60d ago) | '
+            '#test: [2] *!*@h1.example (never hit, added 60d ago) | '
             '[1] *!*@h0.example (last hit 40d ago, added 90d ago)')
         self.assertRegexp('blacklist stale 50', r'h1\.example')
         self.assertNotRegexp('blacklist stale 50', r'h0\.example')
@@ -1463,7 +1502,7 @@ class BlacklistTestCase(ChannelPluginTestCase):
         self.assertNotError('blacklist add foo r')
         self._drain()
         self.assertResponse('blacklist stale',
-                            'Every entry has caught someone in the last 30 days.')
+                            'Every entry in #test has caught someone in the last 30 days.')
 
     def testNetStale(self):
         self._cb()._net_add('*!*@old.example', 'someop', 'r')

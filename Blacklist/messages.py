@@ -39,7 +39,8 @@ PT = {
         'Indica os minutos ou define um banTimerExpiry maior que 0.',
     'Please specify minutes or set netTimerExpiry > 0.':
         'Indica os minutos ou define um netTimerExpiry maior que 0.',
-    'Ban not found for: {target}': '{target} não existe na lista de bans.',
+    "{target} isn't in {channel}'s ban list.":
+        '{target} não existe na lista de bans de {channel}.',
     'Not found in the network blacklist: {target}':
         '{target} não existe na lista de bans da rede.',
     'This removes every entry for the channel. Re-run as: clear <channel> confirm':
@@ -86,16 +87,21 @@ PT = {
         'A lista de bans está cheia em {channels}, por isso aí quem corresponder é só kickado.',
 
     # Lists
-    'List is empty.': 'A lista de bans está vazia.',
-    'List is already empty.': 'A lista de bans já está vazia.',
+    "{channel}'s ban list is empty.":
+        'A lista de bans de {channel} está vazia.',
+    "{channel}'s ban list is already empty.":
+        'A lista de bans de {channel} já está vazia.',
     'Network blacklist is empty.': 'A lista de bans da rede está vazia.',
     'Network blacklist is already empty.': 'A lista de bans da rede já está vazia.',
-    'No matching entries found.': 'Nenhum ban encontrado.',
+    'No matching entries found in {channel}.':
+        'Nenhum ban encontrado em {channel}.',
+    'No matching entries found in the network blacklist.':
+        'Nenhum ban encontrado na lista de bans da rede.',
     'Numbered Ban List for {channel} ({n} entries):': 'Lista de bans de {channel} ({n} bans):',
     'Network Ban List ({n} entries):': 'Lista de bans da rede ({n} bans):',
-    'Ban list too large ({n} entries). View here: {url}':
-        'A lista tem {n} bans e pode ser consultada aqui: {url}',
-    'Network ban list too large ({n} entries). View here: {url}':
+    "{channel}'s ban list has {n} entries. View here: {url}":
+        'A lista de bans de {channel} tem {n} bans e pode ser consultada aqui: {url}',
+    'The network ban list has {n} entries. View here: {url}':
         'A lista da rede tem {n} bans e pode ser consultada aqui: {url}',
     'Error: Pastebin service unavailable.': 'não foi possível carregar a lista.',
     '{ago} ago by {who}{hits}': 'há {ago} por {who}{hits}',
@@ -111,8 +117,10 @@ PT = {
         '{channel} tem {n} bans na lista ({net} na lista da rede).',
     ' {n} of them never caught anyone.': ' {n} nunca alcançaram ninguém.',
     ' Channel ban list: {used}/{size}.': ' Bans no canal: {used}/{size}.',
-    'Every entry has caught someone in the last {days} days.':
-        'Cada entrada alcançou alguém nos últimos {days} dias.',
+    'Every entry in {channel} has caught someone in the last {days} days.':
+        'Cada entrada de {channel} alcançou alguém nos últimos {days} dias.',
+    'Every network entry has caught someone in the last {days} days.':
+        'Cada entrada da rede alcançou alguém nos últimos {days} dias.',
     'last hit {ago} ago': 'alcançou alguém pela última vez há {ago}',
     'never hit': 'nunca alcançou ninguém',
     '[{id}] {mask} ({seen}, added {ago} ago)': '[{id}] {mask} ({seen}, adicionado há {ago})',
@@ -121,8 +129,10 @@ PT = {
     'Stale network bans (no hits in {days} days)':
         'Bans da rede que não alcançaram ninguém em {days} dia(s)',
     '{title} ({n} entries):': '{title} ({n} bans):',
-    '{n} stale entries. View here: {url}':
-        '{n} bans sem alcançar ninguém. Podem ser consultados aqui: {url}',
+    '{channel} has {n} stale entries. View here: {url}':
+        '{channel} tem {n} bans sem alcançar ninguém. Podem ser consultados aqui: {url}',
+    'The network blacklist has {n} stale entries. View here: {url}':
+        'A lista da rede tem {n} bans sem alcançar ninguém. Podem ser consultados aqui: {url}',
 
     # Exemptions
     'Must be a nick!user@host mask (wildcards allowed, ASCII only).':
@@ -132,15 +142,17 @@ PT = {
     "That mask isn't listed under {name}.": 'Essa mask não está associada a {name}.',
     'No exempt mask or name matches {name}.': '{name} não existe na lista de excepções.',
     'No exempt masks under {name}.': 'Não há excepções para {name}.',
-    'This channel has no exempt list.': 'Este canal não tem excepções.',
-    'No exempt masks for this channel.': 'Este canal não tem excepções.',
+    '{channel} has no exempt masks.':
+        '{channel} não tem excepções.',
     'No exempt masks on the network blacklist.': 'A rede não tem excepções.',
     'Exempt masks for {channel}': 'Excepções de {channel}',
     'Network exempt masks': 'Excepções da rede',
     '{title} ({n} masks):': '{title} ({n} masks):',
     '(no name):': '(sem nome):',
-    'Exempt list too large ({n} masks). View here: {url}':
-        'A lista de excepções tem {n} masks e pode ser consultada aqui: {url}',
+    "{channel}'s exempt list has {n} masks. View here: {url}":
+        'A lista de excepções de {channel} tem {n} masks e pode ser consultada aqui: {url}',
+    'The network exempt list has {n} masks. View here: {url}':
+        'A lista de excepções da rede tem {n} masks e pode ser consultada aqui: {url}',
 
     # Default kick reasons, when nobody gave or configured another
     'User has been banned from the channel.': 'Foste banido do canal.',
