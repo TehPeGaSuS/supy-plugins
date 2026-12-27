@@ -68,21 +68,24 @@ add, as long as they follow the `name:` / `X:` convention.
 
 ## Channel blacklist
 
-```
-blacklist add [<channel>] [--force] <nick|mask> [<reason>]
-```
-Adds a mask to the channel's blacklist: permanent in the database, banned in
-IRC. If `banlistExpiry` is set, the IRC-side `+b` is lifted after that many
-minutes, but the blacklist entry itself is kept forever (it'll be re-applied
-the next time that mask joins).
+| Command | Does |
+|---|---|
+| `blacklist add [<channel>] [--force] <nick\|mask> [<reason>]` | Ban and kick. The entry is permanent; its `+b` is lifted after `banlistExpiry` minutes and set again when a match joins |
+| `blacklist timer [<channel>] [--force] <nick\|mask> [<minutes>] [<reason>]` | Temporary ban: `+b` and entry both go when it ends (`banTimerExpiry` minutes if none given) |
+| `blacklist delete [<channel>] <mask\|ID>` | Remove a ban |
+| `blacklist list [<channel>]` | List the bans, with their numbers |
+| `blacklist search [<channel>] <text>` | List the bans with `<text>` in the mask, the reason or who set them |
+| `blacklist reason [<channel>] <mask\|ID> <reason>` | Change the reason |
+| `blacklist extend [<channel>] <mask\|ID> <minutes>` | Make a ban end `<minutes>` from now, `+b` and entry both |
+| `blacklist stats [<channel>]` | How many bans there are, how many never caught anyone, and how full the channel's ban list is |
+| `blacklist stale [<channel>] [<days>]` | Bans that caught nobody in `<days>` days (default 30), oldest first: the candidates to delete |
+| `blacklist clear <channel> confirm` | Delete every entry and lift its ban. The word `confirm` is required |
+| `blacklist kick [<channel>] <nick> [<reason>]` | Kick only |
+| `blacklist bantype` | Show the banmask types for `maskNumber` |
 
-```
-blacklist timer [<channel>] [--force] <nick|mask> [<minutes>] [<reason>]
-```
-Applies a temporary ban: both the IRC `+b` and the blacklist entry are
-removed together once it expires (`banTimerExpiry` minutes if none given).
+`<channel>` can be left out when the command is sent in the channel.
 
-Both refuse a new mask (unless you pass `--force`) when:
+`add` and `timer` refuse a new mask (unless you pass `--force`) when:
 - it matches more people in the channel than `maxBanMatches` (default 5), so
   a typo like `*!*@*.com` can't empty the channel;
 - an existing entry already covers it (`*!*@foo.isp.net` when
@@ -93,34 +96,15 @@ Adding a wider mask that makes existing entries redundant is fine; the reply
 names them (`It also covers [3] *!*@a.isp.net, [5] *!*@b.isp.net; delete them
 to free ban list slots.`).
 
-```
-blacklist delete [<channel>] <mask|ID>
-blacklist list [<channel>]
-blacklist search [<channel>] <pattern>
-blacklist reason [<channel>] <mask|ID> <reason>
-blacklist extend [<channel>] <mask|ID> <minutes>
-blacklist stats [<channel>]
-blacklist stale [<channel>] [<days>]
-blacklist clear <channel> confirm
-blacklist kick [<channel>] <nick> [<reason>]
-blacklist bantype
-```
 `list` shows each entry's number, which `delete`, `reason` and `extend` take in
 place of the mask (`delete 3`). An entry keeps its number for as long as it
 exists; once it is deleted or expires, the next new ban takes the lowest free
-number, so check `list` before deleting by number. `search` matches the mask, adder
-or reason against `<pattern>`. `extend` sets/refreshes an entry's expiry to
-`<minutes>` from now (removes it fully, IRC + list, when it fires).
+number, so check `list` before deleting by number.
 
 Each entry counts the people it has caught (kicked on `add`/`timer`, on join,
 on a nick or host change, or on a resync) and when it last did, like
-Eggdrop's "last used" on bans. `list` shows it (`3 hits, last 2d ago`),
-`stats` says how many entries never caught anyone and how full the channel's
-ban list is, and `stale` lists the entries that haven't caught anyone in
-`<days>` days (default 30; never-hit entries count from when they were added),
-oldest first: the candidates to delete. `clear`
-wipes every entry for a channel and lifts every ban it applied — you must
-literally pass the word `confirm` to run it.
+Eggdrop's "last used" on bans. `list` shows it (`3 hits, last 2d ago`). For
+`stale`, an entry that never caught anyone counts from when it was added.
 
 Manual bans set directly on IRC (not via the bot) are picked up automatically
 if `addManualBans` is on: they become entries tagged "manual". What happens to
@@ -146,19 +130,18 @@ can use the commands.
 
 ### Per-channel exemptions
 
-```
-blacklist exempt add [<channel>] [<nick>] <hostmask>
-blacklist exempt remove [<channel>] <nick> [<hostmask>]
-blacklist exempt remove [<channel>] <hostmask>
-blacklist exempt list [<channel>] [<nick>]
-```
+| Command | Does |
+|---|---|
+| `blacklist exempt add [<channel>] [<name>] <hostmask>` | Protect a hostmask, optionally filed under a name |
+| `blacklist exempt remove [<channel>] <name> [<hostmask>]` | Remove one of that name's masks, or all of them |
+| `blacklist exempt remove [<channel>] <hostmask>` | Remove a single mask |
+| `blacklist exempt list [<channel>] [<name>]` | List the protected masks, or just one name's |
+
 Masks are appended one at a time, never replaced. An optional name (usually
 the person's nick) groups several masks under one person, so
 `exempt add Mimi *!*@a.host` followed by `exempt add Mimi *!*@b.host` leaves
-both. `remove <nick> <hostmask>` drops one of them, `remove <nick>` drops all
-of that name's masks, and `remove <hostmask>` drops a single mask. `list`
-shows `Mimi: *!*@a.host, *!*@b.host | Bob: bob!*@*`, or just one name. Names
-are case-insensitive and ASCII, and masks must be plain ASCII too. Lists made
+both. `list` shows `Mimi: *!*@a.host, *!*@b.host | Bob: bob!*@*`, or just one
+name. Names are case-insensitive and ASCII, and masks must be plain ASCII too. Lists made
 before names existed keep working, with their masks shown unnamed.
 
 Like the ban list, a list longer than `maxInlineEntries` masks is uploaded to
@@ -179,19 +162,19 @@ A second blacklist, independent of any one channel, enforced in every channel
 that has `enforceGlobal` on. Requires the `admin` capability (not just
 channel op), since it affects every channel the bot is in.
 
-```
-blacklist net add <nick|mask> [<reason>]
-blacklist net timer <nick|mask> [<minutes>] [<reason>]
-blacklist net delete <mask|ID>
-blacklist net list
-blacklist net search <pattern>
-blacklist net stale [<days>]
-blacklist net clear confirm
-blacklist net exemptadd [<nick>] <hostmask>
-blacklist net exemptremove <nick> [<hostmask>]
-blacklist net exemptremove <hostmask>
-blacklist net exemptlist [<nick>]
-```
+| Command | Does |
+|---|---|
+| `blacklist net add [--force] <nick\|mask> [<reason>]` | Permanent ban in every channel with `enforceGlobal` on |
+| `blacklist net timer [--force] <nick\|mask> [<minutes>] [<reason>]` | The same, but temporary (`netTimerExpiry` minutes if none given) |
+| `blacklist net delete <mask\|ID>` | Remove a network ban |
+| `blacklist net list` | List the network bans, with their numbers |
+| `blacklist net search <text>` | Search them |
+| `blacklist net stale [<days>]` | Network bans that caught nobody in `<days>` days (default 30) |
+| `blacklist net clear confirm` | Delete every network ban |
+| `blacklist net exemptadd [<name>] <hostmask>` | Protect a hostmask in every channel |
+| `blacklist net exemptremove <name> [<hostmask>]` or `<hostmask>` | Remove that protection |
+| `blacklist net exemptlist [<name>]` | List who is protected |
+
 `net add` is permanent and bans/kicks the target immediately in every
 enforcing channel; `net timer` is the temporary version. Joins are checked
 against the network blacklist before the channel's own list. `net add` and
