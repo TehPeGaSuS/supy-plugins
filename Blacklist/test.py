@@ -28,9 +28,11 @@
 ###
 
 import json
+import threading
 import time
 
 from supybot.test import *
+import supybot.callbacks as callbacks
 import supybot.ircdb as ircdb
 import supybot.ircmsgs as ircmsgs
 import supybot.registry as registry
@@ -66,12 +68,19 @@ class BlacklistTestCase(ChannelPluginTestCase):
     def _cb(self):
         return self.irc.getCallback('Blacklist')
 
+    def _waitForCommands(self):
+        """Commands may run in a thread and still be queueing messages."""
+        for t in threading.enumerate():
+            if isinstance(t, callbacks.CommandThread):
+                t.join(10)
+
     def _drain(self):
         """add/timer/net add/net timer/clear queue a ban and/or kick message
         in addition to the actual reply; assertNotError/assertRegexp etc. only
         pop one message off the front of the queue, so leftover side-effect
         messages must be drained before the next assertion or it'll pick up
         a stale one instead of the next command's real reply."""
+        self._waitForCommands()
         while self.irc.takeMsg() is not None:
             pass
 
@@ -404,6 +413,90 @@ class BlacklistTestCase(ChannelPluginTestCase):
         self.assertRaises(registry.InvalidRegistryValue,
                           conf.supybot.plugins.Blacklist.manualBans.set, 'sometimes')
 
+    def testSeveralBansInOneModeLine(self):
+        def mode(*args):
+            self.irc.feedMsg(ircmsgs.mode(self.channel, args,
+                                          prefix='anop!op@op.host'))
+            return set(self._cb().db['channels'][self.channel.lower()]['entries'])
+        a, b, c = '*!*@a.host', '*!*@b.host', '*!*@c.host'
+        self.assertEqual(mode('+bb', a, b), {a, b})
+        self.assertEqual(mode('+b-b', c, a), {b, c})
+        self.assertEqual(mode('-ob', 'nobody', b), {c})
+
+    def testManualUnbanOfATimedBanStillExpires(self):
+        cb, mask = self._cb(), '*!*@timed.host'
+        expire_at = time.time() + 600
+        entry_id = cb._internal_add(self.channel, mask, 'op', '', is_bot_cmd=True,
+                                    expire_at=expire_at, expire_mode='full')
+        cb._schedule_expiry(self.irc.network, 'channel', self.channel, entry_id,
+                            expire_at, 'full')
+        self.irc.feedMsg(ircmsgs.mode(self.channel, ('-b', mask),
+                                      prefix='anop!op@op.host'))
+        entries = cb.db['channels'][self.channel.lower()]['entries']
+        name = cb._event_name('channel', self.channel, entry_id)
+        self.assertTrue(entries[mask]['lifted'])
+        self.assertIn(name, schedule.schedule.events)
+        schedule.removeEvent(name)
+        cb._fire_expiry(self.irc.network, 'channel', self.channel, entry_id, 'full')
+        self.assertNotIn(mask, entries)
+
+    def _opMode(self, *args):
+        self.irc.feedMsg(ircmsgs.mode(self.channel, args, prefix='anop!op@op.host'))
+        bucket = self._cb().db['channels'].get(self.channel.lower())
+        return bucket['entries'] if bucket else {}
+
+    def testDeleteOnManualUnban(self):
+        conf_ = conf.supybot.plugins.Blacklist.deleteOnManualUnban
+        for cmd in ('add', 'timer'):
+            for on in (False, True):
+                self.assertNotError('blacklist %s x!y@%s.host' % (cmd, cmd))
+                self._drain()
+                mask = 'x!y@%s.host' % cmd
+                entry_id = self._opMode()[mask]['id']
+                with conf_.context(on):
+                    entries = self._opMode('-b', mask)
+                self.assertEqual(mask in entries, not on, (cmd, on))
+            self.assertNotIn(self._cb()._event_name('channel', self.channel, entry_id),
+                             schedule.schedule.events)
+
+    def testTrackExtbans(self):
+        cb, ext = self._cb(), '~account:foo'
+        with conf.supybot.plugins.Blacklist.trackExtbans.context(True):
+            self.assertIn(ext, self._opMode('+bb', ext, '*!*@h'))
+            e = self._opMode()[ext]
+            self.assertEqual((e['expire_at'], e['is_bot_cmd']), (None, False))
+            self.assertNotRegexp('blacklist list', 'account')
+            self.assertRegexp('blacklist search extban', 'account:foo')
+            # Gone from the channel (it was recreated): set again, no kicks.
+            state = self.irc.state.channels[self.channel]
+            state.bans.discard(ext)
+            state.addOp(self.irc.nick) if hasattr(state, 'addOp') else state.ops.add(self.irc.nick)
+            cb._resyncBans(self.irc, self.channel)
+            msgs = self._takeAll()
+            self.assertTrue([m for m in msgs if m.command == 'MODE' and ext in m.args])
+            self.assertEqual(self._kicked(msgs), [])
+            self.assertNotIn(ext, self._opMode('-b', ext))
+            self.assertIsNone(self.irc.takeMsg())
+
+    def testExtbansAlreadyOnTheChannelAreTracked(self):
+        self.irc.state.channels[self.channel].bans.add('$a:foo')
+        end = ircmsgs.IrcMsg(':srv 368 %s %s :End' % (self.irc.nick, self.channel))
+        self.irc.feedMsg(end)
+        self.assertNotIn('$a:foo', self._opMode())
+        with conf.supybot.plugins.Blacklist.trackExtbans.context(True):
+            self.irc.feedMsg(end)
+        self.assertIn('$a:foo', self._opMode())
+
+    def testListsGoByNotice(self):
+        self.assertNotError('blacklist add x!y@secret.host')
+        self._drain()
+        for cmd in ('list', 'search secret', 'exempt list', 'net list'):
+            m = self.getMsg('blacklist ' + cmd)
+            self.assertEqual((m.command, m.args[0]), ('NOTICE', self.nick), cmd)
+        with conf.supybot.plugins.Blacklist.listsByNotice.context(False):
+            m = self.getMsg('blacklist list')
+        self.assertEqual((m.command, m.args[0]), ('PRIVMSG', self.channel))
+
     def testDoModeSkipsExemptMask(self):
         self.assertNotError('blacklist exempt add *!*@exempt.host')
         self.irc.feedMsg(ircmsgs.mode(self.channel, ('+b', '*!*@exempt.host'),
@@ -543,6 +636,7 @@ class BlacklistTestCase(ChannelPluginTestCase):
     # -------------------------------------------------------------
 
     def _takeAll(self, first=None):
+        self._waitForCommands()
         out = [first] if first is not None else []
         while True:
             m = self.irc.takeMsg()
@@ -941,16 +1035,23 @@ class BlacklistTestCase(ChannelPluginTestCase):
         bucket = self._cb().db['channels'].get(self.channel.lower())
         self.assertTrue(not bucket or not bucket['entries'])
 
-    def testUnknownNickCompletesLikeEggdrop(self):
-        # Eggdrop's +ban: nick -> nick!*@*, user@host -> *!user@host,
-        # nick!user -> nick!user@*  (the nick need not be around).
-        for arg in ('bob', 'ident@some.host', 'carl!cident', 'bo?*'):
-            self.assertNotError('blacklist add %s why' % arg)
-            self._drain()
-        bucket = self._cb().db['channels'][self.channel.lower()]
-        self.assertEqual(
-            sorted(bucket['entries']),
-            sorted(['bob!*@*', '*!ident@some.host', 'carl!cident@*', 'bo?*!*@*']))
+    def testOnlyNicksAreCompleted(self):
+        full = ('*!*@some.host', '*!baduser@*.isp.net')
+        nicks = ('bob', 'bob*', 'carol?', '*word*', '[a]\\`_^{|}-9')
+        for arg in nicks + full:
+            self.assertEqual(self._cb()._completeMask(arg),
+                             arg if arg in full else arg + '!*@*')
+        for arg in ('ident@some.host', 'carl!cident', '5', '1.2.3.4', 'some.host',
+                    '@host', 'nick!', '~account:x', '$a:x'):
+            self.assertIsNone(self._cb()._completeMask(arg), arg)
+        for cmd in ('add', 'timer', 'net add', 'net timer'):
+            for arg in ('ident@some.host', 'carl!cident'):
+                self.assertRegexp('blacklist %s %s' % (cmd, arg),
+                                  r'isn\'t a nick or a full banmask.*\*!\*@bad\.host\.com')
+        self.assertNotError('blacklist add bob* why')
+        self._drain()
+        self.assertEqual(list(self._cb().db['channels'][self.channel.lower()]['entries']),
+                         ['bob*!*@*'])
 
     def testUnknownNickCompletesForTimerAndNet(self):
         self.assertNotError('blacklist timer dave 5 why')
@@ -993,7 +1094,7 @@ class BlacklistTestCase(ChannelPluginTestCase):
         self.assertIsNone(cb._completeMask('*!*@bad.host#jail'))
         self.assertIsNone(cb._completeMask('user@bad.host#jail'))
         self.assertRegexp('blacklist add *!*@bad.host#jail r',
-                          'banmask specified is incorrect')
+                          "isn't a nick or a full banmask")
         self.irc.feedMsg(ircmsgs.mode(self.channel, ('+b', '*!*@bad.host#jail'),
                                        prefix='anop!op@op.host'))
         bucket = cb._get_channel_bucket(self.channel)

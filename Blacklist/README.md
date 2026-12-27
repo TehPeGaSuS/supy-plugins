@@ -15,13 +15,12 @@ codes for the same concept, InspIRCd doesn't even use a prefix character at
 all), and several selectors depend on server-side state (GeoIP, oper class,
 live channel membership) this plugin has no way to evaluate locally.
 
-This plugin makes **zero** attempt to parse or interpret extban syntax. Anything
-that doesn't look like a plain hostmask is left completely alone:
+This plugin makes **zero** attempt to parse or interpret extban syntax. By
+default, anything that doesn't look like a plain hostmask is left completely
+alone (see `trackExtbans` below to store them):
 - `add`/`timer`/`net add`/`net timer`: a mask that starts with `~` or `$`,
   has a `:` anywhere before its first `@`, or a `#` after it, is rejected with
-  an explicit error
-  ("The banmask specified is incorrect. It must be in the format of
-  nick!user@host (ASCII only).") -- set it directly via `/mode` instead.
+  an explicit error -- set it directly via `/mode` instead.
 - Manually-set `+b`/`-b` (the `addManualBans` auto-sync): a mask with no `@`,
   a `:` before its first `@`, or a `#` after it, is silently ignored -- no DB
   entry, no expiry
@@ -34,6 +33,13 @@ A `#` after the `@` catches the ban forms that look like a plain mask with a
 channel glued on: InspIRCd's banredirect (`nick!user@host#channel`) and
 Solanum's forward ban (`nick!user@host$#channel`). No real host contains `#`.
 
+With `trackExtbans` on (and `addManualBans`), extbans set on the channel are
+stored exactly as they are, including those already there when the bot joins or
+is opped. They never expire and never kick anyone; the ircd decides who they
+match. If one is missing when the bot is opped, it is set again, and when an op
+removes it (`-b`) it is forgotten. `list` leaves them out; `search extban` shows
+them, with the ID to use with `delete`.
+
 Between them these two rules cover every extban form in UnrealIRCd 6,
 InspIRCd 4, Solanum and Ergo (`m:`), named or lettered, inverted (`!account:`)
 or stacked (`~time:60:~join:~country:BD`), plus whatever third-party modules
@@ -41,13 +47,22 @@ add, as long as they follow the `name:` / `X:` convention.
 
 ### Mask arguments
 
-`add`/`timer`/`net add`/`net timer` take `<nick|mask>`:
-- A nick the bot can see is resolved to its real hostmask using the banmask
-  template (`maskNumber`/`netMaskNumber`, default 2 = `*!*@host`).
-- Anything else is completed the way Eggdrop's `+ban` does: `bob` becomes
-  `bob!*@*`, `user@host` becomes `*!user@host`, and `bob!user` becomes
-  `bob!user@*`. Each part may contain `*`/`?` wildcards (`bo?*` is fine).
-- A full `nick!user@host` is used as given.
+`add`/`timer`/`net add`/`net timer` take `<nick|mask>`. For example:
+
+| You type | What gets banned |
+|---|---|
+| `bob`, if the bot can see that nick | `*!*@bobs.host`, their real host |
+| `bob`, if it can't | `bob!*@*` |
+| `bob*` | `bob*!*@*` |
+| `carol?` | `carol?!*@*` |
+| `*!*@bad.host.com` | `*!*@bad.host.com`, as typed |
+| `*!baduser@*.isp.net` | `*!baduser@*.isp.net`, as typed |
+| `user@host`, `bob!user`, `1.2.3.4` | nothing: refused, with an example of a full mask |
+
+- The mask for a nick the bot can see follows the banmask template
+  (`maskNumber`/`netMaskNumber`, default 2 = `*!*@host`).
+- Only nicks are completed, with or without `*` and `?`. Anything with a `!` or
+  an `@` must be a full `nick!user@host`; the bot doesn't guess the rest.
 - Masks must be plain ASCII. Networks case-map nicks in US-ASCII only, so a
   ban containing non-ASCII characters can't match reliably and is rejected.
 
@@ -116,8 +131,15 @@ them next is up to `manualBans`:
 | `remember` | `+b` lifted, entry kept and re-applied on a matching join, like `add` | only lifts it; use `delete` |
 | `keep` | never lifted | drops the entry |
 
-An entry added with `add` or `timer` is always kept (marked lifted) when an op
-removes its `+b`, and comes back when a matching mask joins.
+An entry added with `add` or `timer` is kept (marked lifted) when an op removes
+its `+b`, and comes back when a matching mask joins; a `timer` one still expires
+on time. Turn on `deleteOnManualUnban` to have any `-b` delete the entry for
+good instead, however it was added (network entries aren't affected).
+
+Lists (`list`, `search`, `stale`, the exempt lists and their `net` versions) show
+people's hosts, so they go by notice to whoever asked. Turn off `listsByNotice`
+to have them where the command was used.
+
 Anyone with ops on IRC can do this; only users with `#channel,op` on the bot
 can use the commands.
 
@@ -286,6 +308,37 @@ supybot.plugins.Blacklist.addManualBans: True
 # Default value: forget
 ###
 supybot.plugins.Blacklist.manualBans: forget
+```
+
+```
+###
+# Sets whether an op's -b on IRC deletes the matching entry for good, even one
+# made with `add` or `timer`. When off, those are kept and re-applied on the
+# next matching join (a timed one until it expires).
+#
+# Default value: False
+###
+supybot.plugins.Blacklist.deleteOnManualUnban: False
+```
+
+```
+###
+# Sets whether extended bans (~account:foo, $a:foo...) set on the channel are
+# stored too (needs addManualBans).
+#
+# Default value: False
+###
+supybot.plugins.Blacklist.trackExtbans: False
+```
+
+```
+###
+# Sets whether lists of bans and exemptions, which show people's hosts, are
+# sent by notice to whoever asked. When off they go where the command was used.
+#
+# Default value: True
+###
+supybot.plugins.Blacklist.listsByNotice: True
 ```
 
 ```

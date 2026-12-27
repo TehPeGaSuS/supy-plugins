@@ -88,6 +88,21 @@ conf.registerChannelValue(Blacklist, 'manualBans',
         on the next matching join, exactly like an entry made with `add`; an op's -b only lifts it too, so use
         `delete` to get rid of it. 'keep': the +b is never lifted; an op's -b drops the entry."""))
 
+conf.registerChannelValue(Blacklist, 'deleteOnManualUnban',
+        registry.Boolean(False, """Sets whether an op's -b on IRC deletes the matching entry for good, even one made
+        with `add` or `timer`. When off, those are kept and re-applied on the next matching join (a timed one
+        until it expires)."""))
+
+conf.registerChannelValue(Blacklist, 'trackExtbans',
+        registry.Boolean(False, """Sets whether extended bans (~account:foo, $a:foo...) set on the channel are stored
+        too (needs addManualBans). They are kept as they are, never expire or kick anyone, are set again if
+        they went missing when the bot is opped, and are forgotten when an op removes them. `list` leaves them
+        out; use `search extban`."""))
+
+conf.registerChannelValue(Blacklist, 'listsByNotice',
+        registry.Boolean(True, """Sets whether lists of bans and exemptions, which show people's hosts, are sent by
+        notice to whoever asked. When off they go where the command was used."""))
+
 conf.registerChannelValue(Blacklist, 'kickOnSelfBan',
         registry.Boolean(True, """Sets whether to react to someone trying to ban the bot itself. The ban is always refused
         (commands) or removed again at once (a manual +b); this only controls the reaction: an IRC op with no

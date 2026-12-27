@@ -276,6 +276,14 @@ class Blacklist(callbacks.Plugin):
             out.append((None, plain))
         return out
 
+    def _tell(self, irc, channel, text):
+        """Replies with text that shows people's hosts: a notice to whoever
+        asked, unless listsByNotice is off."""
+        if self.registryValue('listsByNotice', channel):
+            irc.reply(text, private=True, notice=True)
+        else:
+            irc.reply(text)
+
     def _replyExemptList(self, irc, store, channel, title, label, empty):
         """Replies with the exempt list ('Mimi: m1, m2 | Bob: m3 | m4, m5'),
         or, past maxInlineEntries masks, uploads it to the configured paste
@@ -284,7 +292,7 @@ class Blacklist(callbacks.Plugin):
         groups = self._exemptGroups(store, label)
         total = sum(len(ms) for _, ms in groups)
         if not total:
-            irc.error("No exempt masks under %s." % label) if label else irc.reply(empty)
+            irc.error("No exempt masks under %s." % label) if label else self._tell(irc, channel, empty)
             return
         if total > (self.registryValue('maxInlineEntries', channel) or 5):
             text = f"{title} ({total} masks):\n" + "=" * 45 + "\n"
@@ -292,9 +300,9 @@ class Blacklist(callbacks.Plugin):
                 text += (f"{name}:\n" if name else "(no name):\n")
                 text += "".join(f"  {m}\n" for m in ms)
             url = self._createPastebin(channel, text)
-            irc.reply(f"Exempt list too large ({total} masks). View here: {url}")
+            self._tell(irc, channel, f"Exempt list too large ({total} masks). View here: {url}")
         else:
-            irc.reply(" | ".join(
+            self._tell(irc, channel, " | ".join(
                 (f"{n}: " if n else "") + ", ".join(ms) for n, ms in groups))
 
     # -----------------------------------------------------------------
@@ -414,27 +422,25 @@ class Blacklist(callbacks.Plugin):
     _NICKISH = re.compile(r'^[A-Za-z\[\]\\`_^{|}*?][A-Za-z0-9\[\]\\`_^{|}*?-]*$')
 
     def _completeMask(self, target):
-        """Eggdrop's +ban completion for a token that isn't a full
-        nick!user@host: `nick` -> nick!*@*, `user@host` -> *!user@host,
-        `nick!user` -> nick!user@*. Returns None for extban-looking input (a
-        leading ~ or $, a ':' before the '@', or a '#' after it) and for anything that still
-        isn't a plain hostmask after completion. ASCII only: networks
-        case-map nicks in US-ASCII, so a non-ASCII ban can't match reliably."""
-        if not target or not target.isascii() \
-                or target[0] in '~$' or ':' in target.split('@', 1)[0]:
+        """The banmask a token stands for: a nick, with or without wildcards,
+        becomes nick!*@*, and a full nick!user@host is used as it is. Nothing
+        else is guessed at: None for user@host, nick!user, extbans and
+        anything non-ASCII (networks case-map nicks in US-ASCII, so such a
+        ban can't match reliably)."""
+        if not target or not target.isascii():
             return None
-        if '!' not in target:
-            if '@' not in target:
-                mask = target + '!*@*' if self._NICKISH.match(target) else None
-            else:
-                mask = '*!' + target
-        elif '@' not in target:
-            mask = target + '@*'
-        else:
-            mask = target
-        if not mask or self._looksLikeExtban(mask):
-            return None
-        return mask if ircutils.isUserHostmask(mask) else None
+        if self._NICKISH.match(target):
+            return target + '!*@*'
+        if ircutils.isUserHostmask(target) and target[0] not in '~$' \
+                and not self._looksLikeExtban(target):
+            return target
+        return None
+
+    def _badMask(self, target):
+        """Error for a target _completeMask refuses."""
+        return (f'"{target}" isn\'t a nick or a full banmask (ASCII only). Use a '
+                'nick (bob, or bob* with wildcards) or nick!user@host, for '
+                'example: *!*@bad.host.com or *!baduser@*.isp.net')
 
     def _isKnownNick(self, irc, target):
         """True if `target` currently resolves to a real, known nick.
@@ -521,7 +527,8 @@ class Blacklist(callbacks.Plugin):
                 for m, e in self.db['net']['entries'].items():
                     candidates.append((e.get('last_hit') or e['created_at'], m, 'net', e))
         candidates = [c for c in candidates
-                      if c[1].lower() in present and c[1].lower() != keep.lower()]
+                      if c[1].lower() in present and c[1].lower() != keep.lower()
+                      and not self._looksLikeExtban(c[1])]
         if not candidates:
             return None
         _, mask, scope, e = min(candidates, key=lambda c: c[0])
@@ -578,7 +585,8 @@ class Blacklist(callbacks.Plugin):
         The identical mask is neither: re-adding it just updates the entry."""
         covering, covered = None, []
         for m, e in entries:
-            if ircutils.toLower(m) == ircutils.toLower(mask):
+            if ircutils.toLower(m) == ircutils.toLower(mask) \
+                    or self._looksLikeExtban(m):
                 continue
             if self._maskCovers(m, mask):
                 theirs = e.get('expire_at') if e.get('expire_mode') == 'full' else None
@@ -665,10 +673,11 @@ class Blacklist(callbacks.Plugin):
         cutoff = now - days * 86400
         stale = sorted(((e.get('last_hit') or e['created_at'], m, e)
                         for m, e in items
-                        if (e.get('last_hit') or e['created_at']) <= cutoff),
+                        if (e.get('last_hit') or e['created_at']) <= cutoff
+                        and not self._looksLikeExtban(m)),
                        key=lambda t: t[0])
         if not stale:
-            irc.reply(f"Every entry has caught someone in the last {days} days.")
+            self._tell(irc, channel, f"Every entry has caught someone in the last {days} days.")
             return
         lines = []
         for _, m, e in stale:
@@ -680,9 +689,9 @@ class Blacklist(callbacks.Plugin):
             text = f"{title} ({len(lines)} entries):\n" + "=" * 45 + "\n"
             text += "".join(line + "\n" for line in lines)
             url = self._createPastebin(channel, text)
-            irc.reply(f"{len(lines)} stale entries. View here: {url}")
+            self._tell(irc, channel, f"{len(lines)} stale entries. View here: {url}")
         else:
-            irc.reply(" | ".join(lines))
+            self._tell(irc, channel, " | ".join(lines))
 
     # -----------------------------------------------------------------
     # Expiry scheduling
@@ -808,8 +817,8 @@ class Blacklist(callbacks.Plugin):
     def _createMask(self, irc, target, num):
         """A full nick!user@host is used as given. A nick the bot can see is
         resolved to its real hostmask through the banmask template `num`.
-        Anything else is completed the way Eggdrop's +ban does
-        (see _completeMask), or None if it can't be."""
+        Another nick becomes nick!*@*; anything else is None
+        (see _completeMask)."""
         if ircutils.isUserHostmask(target):
             return target if target.isascii() else None
         try:
@@ -949,6 +958,7 @@ class Blacklist(callbacks.Plugin):
         if not (state.isOp(irc.nick) or state.isHalfop(irc.nick)):
             return
         present = {b.lower() for b in state.bans}
+        track = self.registryValue('trackExtbans', channel)
         # mask.lower() -> (mask, kick reason, exempt check, scope, entry)
         wanted = {}
         if self.registryValue('enabled', channel):
@@ -968,7 +978,8 @@ class Blacklist(callbacks.Plugin):
                     mask, e['reason'] or "Network-wide ban.", self._isExemptNet,
                     'net', e))
         todo = [w for k, w in wanted.items()
-                if k not in present and not self._looksLikeExtban(w[0])
+                if k not in present
+                and (track or not self._looksLikeExtban(w[0]))
                 and not self._isSelfBan(irc, w[0])]
         room = self._banRoom(irc, channel)
         if room is not None and len(todo) > room:
@@ -985,6 +996,8 @@ class Blacklist(callbacks.Plugin):
         for m in self._modeMsgs(irc, channel, [w[0] for w in todo]):
             irc.queueMsg(m)
         for mask, reason, exempt, scope, _ in todo:
+            if self._looksLikeExtban(mask):
+                continue  # the ircd decides who it matches
             kicked = self._kickMatching(irc, channel, mask, reason, exempt)
             if kicked:
                 self._recordHit(scope, channel, mask, len(kicked))
@@ -1058,8 +1071,7 @@ class Blacklist(callbacks.Plugin):
         existing entry already covers, unless --force is given.
         """
         if not self._isKnownNick(irc, target) and self._completeMask(target) is None:
-            irc.error("The banmask specified is incorrect. It must be in "
-                      "the format of nick!user@host (ASCII only).")
+            irc.error(self._badMask(target))
             return
         mask = self._createMask(irc, target, self.registryValue('maskNumber', channel))
         if not mask:
@@ -1118,8 +1130,7 @@ class Blacklist(callbacks.Plugin):
         --force skips the maxBanMatches and already-covered checks, as in add.
         """
         if not self._isKnownNick(irc, target) and self._completeMask(target) is None:
-            irc.error("The banmask specified is incorrect. It must be in "
-                      "the format of nick!user@host (ASCII only).")
+            irc.error(self._badMask(target))
             return
         mask = self._createMask(irc, target, self.registryValue('maskNumber', channel))
         if not mask:
@@ -1203,7 +1214,7 @@ class Blacklist(callbacks.Plugin):
         """
         bucket = self._get_channel_bucket(channel)
         results = self._search_bucket(bucket, pattern)
-        irc.reply(" | ".join(results) if results else "No matching entries found.")
+        self._tell(irc, channel, " | ".join(results) if results else "No matching entries found.")
     search = wrap(search, [('checkChannelCapability', 'op'), 'channel', 'text'])
 
     def clear(self, irc, msg, args, channel, confirm):
@@ -1235,7 +1246,8 @@ class Blacklist(callbacks.Plugin):
         """[<channel>]"""
         bucket = self._get_channel_bucket(channel)
         with self._db_lock:
-            entries = list(bucket['entries'].values()) if bucket else []
+            entries = [e for m, e in bucket['entries'].items()
+                       if not self._looksLikeExtban(m)] if bucket else []
         count = len(entries)
         net_count = len(self.db['net']['entries'])
         text = (f"Channel {channel} has {count} bans in the blacklist "
@@ -1270,8 +1282,10 @@ class Blacklist(callbacks.Plugin):
         bucket = self._get_channel_bucket(channel)
         with self._db_lock:
             items = list(bucket['entries'].items()) if bucket else []
+        # Tracked extbans aren't the bot's own bans; `search extban` has them.
+        items = [(m, e) for m, e in items if not self._looksLikeExtban(m)]
         if not items:
-            irc.reply("List is empty.")
+            self._tell(irc, channel, "List is empty.")
             return
 
         ban_count = len(items)
@@ -1312,9 +1326,9 @@ class Blacklist(callbacks.Plugin):
 
         if ban_count > max_inline:
             url = self._createPastebin(channel, full_text)
-            irc.reply(f"Ban list too large ({ban_count} entries). View here: {url}")
+            self._tell(irc, channel, f"Ban list too large ({ban_count} entries). View here: {url}")
         else:
-            irc.reply(" | ".join(output_list))
+            self._tell(irc, channel, " | ".join(output_list))
 
     list = wrap(list, [('checkChannelCapability', 'op'), 'channel'])
 
@@ -1396,8 +1410,7 @@ class Blacklist(callbacks.Plugin):
             """
             p = self.plugin
             if not p._isKnownNick(irc, target) and p._completeMask(target) is None:
-                irc.error("The banmask specified is incorrect. It must be in "
-                          "the format of nick!user@host (ASCII only).")
+                irc.error(p._badMask(target))
                 return
             mask = p._createNetMask(irc, target)
             if not mask:
@@ -1448,8 +1461,7 @@ class Blacklist(callbacks.Plugin):
             """
             p = self.plugin
             if not p._isKnownNick(irc, target) and p._completeMask(target) is None:
-                irc.error("The banmask specified is incorrect. It must be in "
-                          "the format of nick!user@host (ASCII only).")
+                irc.error(p._badMask(target))
                 return
             mask = p._createNetMask(irc, target)
             if not mask:
@@ -1489,7 +1501,7 @@ class Blacklist(callbacks.Plugin):
             with p._db_lock:
                 items = list(p.db['net']['entries'].items())
             if not items:
-                irc.reply("Network blacklist is empty.")
+                p._tell(irc, None, "Network blacklist is empty.")
                 return
 
             now = time.time()
@@ -1509,16 +1521,16 @@ class Blacklist(callbacks.Plugin):
             max_inline = p.registryValue('maxInlineEntries', None) or 5
             if len(items) > max_inline:
                 url = p._createPastebin(None, full_text)
-                irc.reply(f"Network ban list too large ({len(items)} entries). View here: {url}")
+                p._tell(irc, None, f"Network ban list too large ({len(items)} entries). View here: {url}")
             else:
-                irc.reply(" | ".join(out))
+                p._tell(irc, None, " | ".join(out))
         list = wrap(list, ['admin'])
 
         def search(self, irc, msg, args, pattern):
             """<pattern>"""
             p = self.plugin
             results = p._search_bucket(p.db['net'], pattern)
-            irc.reply(" | ".join(results) if results else "No matching entries found.")
+            p._tell(irc, None, " | ".join(results) if results else "No matching entries found.")
         search = wrap(search, ['admin', 'text'])
 
         def clear(self, irc, msg, args, confirm):
@@ -1606,6 +1618,7 @@ class Blacklist(callbacks.Plugin):
         # channel is missing, like Eggdrop's recheck_bans.
         for mode, arg in ircutils.separateModes(msg.args[1:]):
             if mode in ('+o', '+h') and arg and ircutils.strEqual(arg, irc.nick):
+                self._trackPresentExtbans(irc, channel)
                 self._resyncBans(irc, channel)
                 break
 
@@ -1624,72 +1637,98 @@ class Blacklist(callbacks.Plugin):
         if ircutils.strEqual(msg.nick, irc.nick):
             return
 
-        mode_change, mask = msg.args[1], msg.args[2]
-        c_lower = channel.lower()
+        # One MODE line can carry several changes (+bb, -bb, +b-b...).
+        for mode, mask in ircutils.separateModes(msg.args[1:]):
+            if mode not in ('+b', '-b') or not mask:
+                continue
+            if self._looksLikeExtban(mask):
+                self._manualExtban(channel, mode, mask, msg.nick)
+            elif mode == '-b':
+                self._manualUnban(channel, mask)
+            elif not self._isSelfBan(irc, mask):  # that one is undone above
+                self._manualBan(irc, channel, mask, msg.nick)
 
-        if mode_change in ('+b', '-b') and self._looksLikeExtban(mask):
-            # Extban syntax (ircd-specific, e.g. ~account:foo, $a:foo).
-            # We never parse or track these -- leave them entirely alone.
+    def _manualBan(self, irc, channel, mask, setter):
+        """Somebody other than the bot set +b `mask`."""
+        # An op re-setting a lifted entry's ban puts it back on the channel.
+        with self._db_lock:
+            bucket = self.db['channels'].get(channel.lower())
+            entry = bucket['entries'].get(mask) if bucket else None
+            if entry is not None and entry.get('lifted'):
+                entry['lifted'] = False
+                self._dbWrite()
+        if entry is not None or not self.registryValue('addManualBans', channel) \
+                or self._isExempt(channel, mask):
             return
+        # manualBans: 'forget' lifts the +b and drops the entry after
+        # banlistExpiry; 'remember' lifts it but keeps the entry, like one
+        # made with `add` (so it comes back on a matching join); 'keep' never
+        # lifts it.
+        how = self.registryValue('manualBans', channel)
+        expiry = self.registryValue('banlistExpiry', channel)
+        expire_at = time.time() + (expiry * 60) \
+            if expiry > 0 and how != 'keep' else None
+        expire_mode = None
+        if expire_at:
+            expire_mode = 'irc_only' if how == 'remember' else 'full'
+        entry_id = self._internal_add(channel, mask, setter, "*manual ban",
+                                      is_bot_cmd=(how == 'remember'),
+                                      expire_at=expire_at, expire_mode=expire_mode)
+        if expire_at:
+            self._schedule_expiry(irc.network, 'channel', channel, entry_id,
+                                  expire_at, expire_mode)
 
-        if mode_change == '+b' and self._isSelfBan(irc, mask):
-            return  # undone above; never recorded
+    def _manualUnban(self, channel, mask):
+        """Somebody other than the bot set -b `mask`. Bans ops set by hand are
+        dropped; bot-added ones are kept, marked lifted so a later resync
+        doesn't undo this deliberate unban, and return on the next matching
+        join -- unless deleteOnManualUnban is on."""
+        with self._db_lock:
+            bucket = self.db['channels'].get(channel.lower())
+            entry = bucket['entries'].get(mask) if bucket else None
+        if entry is None:
+            return
+        if not entry['is_bot_cmd'] \
+                or self.registryValue('deleteOnManualUnban', channel):
+            self._internal_del(channel, mask)
+            self._unschedule('channel', channel, entry['id'])
+            logger.info(f"Manual unban: {mask} removed from DB")
+            return
+        with self._db_lock:
+            entry['lifted'] = True
+            # A timed ban ('full') keeps its timer, or its entry would never
+            # expire. Otherwise only the +b was going to be lifted: done.
+            timed = entry.get('expire_mode') == 'full'
+            if not timed:
+                entry['expire_at'] = entry['expire_mode'] = None
+            self._dbWrite()
+        if not timed:
+            self._unschedule('channel', channel, entry['id'])
+        logger.info(f"Manual unban: {mask} kept in DB (is bot blacklist entry)")
 
-        if mode_change == '+b':
-            # An op re-setting a lifted entry's ban puts it back on the channel.
-            with self._db_lock:
-                bucket = self.db['channels'].get(c_lower)
-                back = bucket['entries'].get(mask) if bucket else None
-                if back is not None and back.get('lifted'):
-                    back['lifted'] = False
-                    self._dbWrite()
-            if not self.registryValue('addManualBans', channel):
-                return
-            if self._isExempt(channel, mask):
-                return
-            with self._db_lock:
-                bucket = self.db['channels'].get(c_lower)
-                exists = bucket is not None and mask in bucket['entries']
+    def _manualExtban(self, channel, mode, mask, setter):
+        """An extban was set or removed. With trackExtbans on it is stored
+        verbatim, never interpreted: no expiry, no kicks. A -b always drops
+        it from the DB."""
+        with self._db_lock:
+            bucket = self.db['channels'].get(channel.lower())
+            known = bucket is not None and mask in bucket['entries']
+        if mode == '-b':
+            if known:
+                self._manualUnban(channel, mask)
+        elif not known and self.registryValue('trackExtbans', channel) \
+                and self.registryValue('addManualBans', channel):
+            self._internal_add(channel, mask, setter, "EXTBAN")
 
-            if not exists:
-                # manualBans: 'forget' lifts the +b and drops the entry after
-                # banlistExpiry; 'remember' lifts it but keeps the entry, like
-                # one made with `add` (so it comes back on a matching join);
-                # 'keep' never lifts it.
-                how = self.registryValue('manualBans', channel)
-                expiry = self.registryValue('banlistExpiry', channel)
-                expire_at = time.time() + (expiry * 60) \
-                    if expiry > 0 and how != 'keep' else None
-                mode = None
-                if expire_at:
-                    mode = 'irc_only' if how == 'remember' else 'full'
-
-                entry_id = self._internal_add(channel, mask, msg.nick, "*manual ban",
-                                               is_bot_cmd=(how == 'remember'),
-                                               expire_at=expire_at, expire_mode=mode)
-                if expire_at:
-                    self._schedule_expiry(irc.network, 'channel', channel, entry_id, expire_at, mode)
-
-        elif mode_change == '-b':
-            with self._db_lock:
-                bucket = self.db['channels'].get(c_lower)
-                entry = bucket['entries'].get(mask) if bucket else None
-
-            if entry:
-                # Bot-added blacklist entries are kept on disk even if manually
-                # unbanned on IRC (they'll be re-applied on next join);
-                # manually-added ones are dropped entirely.
-                if not entry['is_bot_cmd']:
-                    self._internal_del(channel, mask)
-                    logger.info(f"Manual unban: {mask} removed from DB (was manual ban)")
-                else:
-                    # Mark it lifted so a later resync doesn't undo this
-                    # deliberate unban; it returns on the next matching join.
-                    with self._db_lock:
-                        entry['lifted'] = True
-                        self._dbWrite()
-                    logger.info(f"Manual unban: {mask} kept in DB (is bot blacklist entry)")
-                self._unschedule('channel', channel, entry['id'])
+    def _trackPresentExtbans(self, irc, channel):
+        """Stores the extbans already on the channel (see trackExtbans)."""
+        try:
+            present = list(irc.state.channels[channel].bans)
+        except KeyError:
+            return
+        for mask in present:
+            if self._looksLikeExtban(mask):
+                self._manualExtban(channel, '+b', mask, irc.nick)
 
     def _enforceMember(self, irc, channel, nick, prefix):
         """Bans and kicks `nick` (whose current hostmask is `prefix`) if the
@@ -1715,6 +1754,8 @@ class Blacklist(callbacks.Plugin):
                 bucket = self.db['channels'].get(channel.lower())
                 items = list(bucket['entries'].items()) if bucket else []
             for mask, e in items:
+                if self._looksLikeExtban(mask):
+                    continue
                 if ircutils.hostmaskPatternEqual(mask, prefix):
                     banned = self._hasRoom(irc, channel, mask)
                     if banned:
@@ -1781,6 +1822,7 @@ class Blacklist(callbacks.Plugin):
         """End of the channel ban list, requested by Limnoria on join. If the
         bot already has ops by now, sync the stored bans to the channel."""
         if len(msg.args) >= 2 and ircutils.isChannel(msg.args[1]):
+            self._trackPresentExtbans(irc, msg.args[1])
             self._resyncBans(irc, msg.args[1])
 
 
